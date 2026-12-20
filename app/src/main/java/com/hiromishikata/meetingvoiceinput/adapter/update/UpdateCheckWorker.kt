@@ -12,6 +12,8 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.hiromishikata.meetingvoiceinput.adapter.storage.UpdatePreferences
 import com.hiromishikata.meetingvoiceinput.domain.ReleaseInfo
+import com.hiromishikata.meetingvoiceinput.domain.ReleaseResponseAction
+import com.hiromishikata.meetingvoiceinput.domain.ReleaseResponsePlanner
 import com.hiromishikata.meetingvoiceinput.domain.UpdateAuthorization
 import com.hiromishikata.meetingvoiceinput.domain.UpdateTokenNotice
 import com.hiromishikata.meetingvoiceinput.domain.UpdateTokenNotices
@@ -44,15 +46,17 @@ class UpdateCheckWorker(context: Context, parameters: WorkerParameters) : Corout
                 }
                 .build()
             val body = OkHttpClient.Builder().followRedirects(true).build().newCall(request).execute().use { response ->
-                if (UpdateAuthorization.isAnonymousRateLimited(response.code, UpdateAuthorization.headerValue(token) != null)) {
-                    Log.w("UpdateCheckWorker", "Anonymous update check was rate limited: ${response.code}")
-                    return@withContext Result.retry()
-                }
-                val tokenNotice = UpdateTokenNotices.forResponseCode(response.code, hasStoredToken = UpdateAuthorization.headerValue(token) != null)
-                if (tokenNotice != null) {
-                    Log.w("UpdateCheckWorker", "GitHub rejected the update token: ${response.code}")
-                    notifyTokenProblem(tokenNotice)
-                    return@withContext Result.success()
+                when (ReleaseResponsePlanner.plan(response.code, UpdateAuthorization.headerValue(token) != null)) {
+                    ReleaseResponseAction.RETRY_LATER -> {
+                        Log.w("UpdateCheckWorker", "Anonymous update check was rate limited: ${response.code}")
+                        return@withContext Result.retry()
+                    }
+                    ReleaseResponseAction.SHOW_REJECTED_TOKEN -> {
+                        Log.w("UpdateCheckWorker", "GitHub rejected the update token: ${response.code}")
+                        notifyTokenProblem(UpdateTokenNotice.INVALID)
+                        return@withContext Result.success()
+                    }
+                    ReleaseResponseAction.CONTINUE -> Unit
                 }
                 if (!response.isSuccessful) error("GitHub release request failed: ${response.code}")
                 response.body?.string() ?: error("Empty release response")
