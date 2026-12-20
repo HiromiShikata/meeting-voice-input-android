@@ -1,0 +1,142 @@
+package com.hiromishikata.meetingvoiceinput.adapter.update
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.FileProvider
+import androidx.work.CoroutineWorker
+import androidx.work.WorkerParameters
+import com.hiromishikata.meetingvoiceinput.adapter.storage.UpdatePreferences
+import com.hiromishikata.meetingvoiceinput.domain.ReleaseInfo
+import com.hiromishikata.meetingvoiceinput.domain.UpdateAuthorization
+import com.hiromishikata.meetingvoiceinput.domain.UpdateTokenNotice
+import com.hiromishikata.meetingvoiceinput.domain.UpdateTokenNotices
+import com.hiromishikata.meetingvoiceinput.domain.ReleaseNotes
+import com.hiromishikata.meetingvoiceinput.domain.ReleaseAssetSelector
+import com.hiromishikata.meetingvoiceinput.domain.ReleaseWithAsset
+import com.hiromishikata.meetingvoiceinput.domain.UpdateCheckAction
+import com.hiromishikata.meetingvoiceinput.domain.UpdateCheckPlanner
+import com.hiromishikata.meetingvoiceinput.domain.ImmediateUpdateRetry
+import com.hiromishikata.meetingvoiceinput.domain.ImmediateUpdateRetryPlanner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.IOException
+import org.json.JSONException
+import java.io.File
+
+class UpdateCheckWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        val isImmediate = inputData.getBoolean("immediate", false)
+        try {
+            val preferences = UpdatePreferences(applicationContext)
+            val token = preferences.updateToken
+            val authorization = UpdateAuthorization.headerValue(token)
+            if (authorization == null) {
+                Log.w("UpdateCheckWorker", "No update token stored; the release list of the private repository cannot be read")
+                notifyTokenProblem(UpdateTokenNotices.forToken(token) ?: UpdateTokenNotice.MISSING)
+                return@withContext Result.success()
+            }
+            val request = Request.Builder()
+                .url(ReleaseAssetSelector.releasesUrl("HiromiShikata", "meeting-voice-input-android"))
+                .header("Authorization", authorization)
+                .header("Accept", "application/vnd.github+json")
+                .build()
+            val body = OkHttpClient.Builder().followRedirects(true).build().newCall(request).execute().use { response ->
+                val tokenNotice = UpdateTokenNotices.forResponseCode(response.code)
+                if (tokenNotice != null) {
+                    Log.w("UpdateCheckWorker", "GitHub rejected the update token: ${response.code}")
+                    notifyTokenProblem(tokenNotice)
+                    return@withContext Result.success()
+                }
+                if (!response.isSuccessful) error("GitHub release request failed: ${response.code}")
+                response.body?.string() ?: error("Empty release response")
+            }
+            val releases = ReleaseJsonParser.parse(body).map { it.release.copy(assetUrl = it.apkDownloadUrl) }
+            val installed = applicationContext.packageManager
+                .getPackageInfo(applicationContext.packageName, 0).longVersionCode.toInt()
+            val newer = ReleaseNotes.newerThan(installed, releases).map { release -> ReleaseWithAsset(release, release.assetUrl) }
+            when (UpdateCheckPlanner.plan(newer, NotificationManagerCompat.from(applicationContext).areNotificationsEnabled())) {
+                UpdateCheckAction.NONE -> Unit
+                UpdateCheckAction.DOWNLOAD_AND_NOTIFY -> {
+                    val apk = downloadApk(newer.first().release, token)
+                    notifyUpdate(newer.map { it.release }, apk)
+                }
+                UpdateCheckAction.DOWNLOAD_ONLY_NOTIFICATION_DENIED -> {
+                    downloadApk(newer.first().release, token)
+                    Log.w("UpdateCheckWorker", "Notification permission is not granted; update notification was not posted")
+                }
+            }
+            Result.success()
+        } catch (error: JSONException) {
+            Log.e("UpdateCheckWorker", "Update check failed: ${error.message ?: "invalid release response"}")
+            Result.failure()
+        } catch (error: IOException) {
+            when (ImmediateUpdateRetryPlanner.plan(isImmediateRequest = isImmediate, failedWithNetworkError = true, previousAttempts = runAttemptCount)) {
+                ImmediateUpdateRetry.RETRY -> {
+                    Log.w("UpdateCheckWorker", "Update check retrying after network error (attempt $runAttemptCount)")
+                    Result.retry()
+                }
+                ImmediateUpdateRetry.GIVE_UP -> {
+                    Log.e("UpdateCheckWorker", "Update check failed: ${error.message ?: "I/O error"}")
+                    Result.failure()
+                }
+            }
+        } catch (error: Exception) {
+            Log.e("UpdateCheckWorker", "Update check failed: ${error.message ?: error::class.simpleName}")
+            Result.failure()
+        }
+    }
+
+    private fun downloadApk(release: ReleaseInfo, token: String): File {
+        val assetUrl = release.assetUrl.takeIf(String::isNotBlank) ?: error("APK asset is missing for ${release.tagName}")
+        val destination = File(applicationContext.filesDir, "updates/meeting-voice-input-${release.versionCode}.apk")
+        destination.parentFile?.mkdirs()
+        val request = Request.Builder().url(assetUrl)
+            .header("Authorization", "Bearer $token")
+            .header("Accept", "application/octet-stream")
+            .build()
+        OkHttpClient.Builder().followRedirects(true).build().newCall(request).execute().use { response ->
+            if (!response.isSuccessful) error("APK download failed: ${response.code}")
+            response.body?.byteStream()?.use { input -> destination.outputStream().use { output -> input.copyTo(output) } }
+                ?: error("APK download returned an empty body")
+        }
+        return destination
+    }
+
+    private fun notifyUpdate(releases: List<ReleaseInfo>, apk: File) {
+        if (android.os.Build.VERSION.SDK_INT >= 33 && applicationContext.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            Log.w("UpdateCheckWorker", "Notification permission is not granted; update notification was not posted")
+            return
+        }
+        val uri = FileProvider.getUriForFile(applicationContext, "${applicationContext.packageName}.fileprovider", apk)
+        val installIntent = UpdateInstallIntents.installActivity(applicationContext, uri)
+        val pendingIntent = PendingIntent.getActivity(
+            applicationContext, apk.name.hashCode(), installIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val manager = applicationContext.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel("updates", "Updates", NotificationManager.IMPORTANCE_DEFAULT))
+        manager.notify(1, NotificationCompat.Builder(applicationContext, "updates")
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle("Updates are available")
+            .setStyle(NotificationCompat.BigTextStyle().bigText(releases.joinToString("\n") { it.body }))
+            .setContentIntent(pendingIntent).setAutoCancel(true).build())
+    }
+
+    private fun notifyTokenProblem(notice: UpdateTokenNotice) {
+        if (android.os.Build.VERSION.SDK_INT >= 33 && applicationContext.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        val manager = applicationContext.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel("updates", "Updates", NotificationManager.IMPORTANCE_DEFAULT))
+        manager.notify(2, NotificationCompat.Builder(applicationContext, "updates")
+            .setSmallIcon(android.R.drawable.stat_notify_error)
+            .setContentTitle("Could not check for updates")
+            .setContentText(UpdateTokenNotices.textFor(notice))
+            .setAutoCancel(true).build())
+    }
+}

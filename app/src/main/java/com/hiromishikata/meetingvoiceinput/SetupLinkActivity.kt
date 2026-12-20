@@ -1,0 +1,51 @@
+package com.hiromishikata.meetingvoiceinput
+
+import android.app.Activity
+import android.os.Bundle
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.hiromishikata.meetingvoiceinput.adapter.storage.UpdatePreferences
+import com.hiromishikata.meetingvoiceinput.adapter.update.UpdateScheduler
+import com.hiromishikata.meetingvoiceinput.domain.formatIgnoredSettingsMessage
+import com.hiromishikata.meetingvoiceinput.domain.SetupLinkParser
+import com.hiromishikata.meetingvoiceinput.domain.SetupSavePlanner
+
+class SetupLinkActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val uri = intent.data
+        val names = uri?.queryParameterNames.orEmpty()
+        val parameters = names.filter { it == "updateCheckTimeUtc" || it == "minimumVersionCode" }
+            .associateWith { uri?.getQueryParameter(it).orEmpty() }
+        val ignored = names.filterNot { it == "updateCheckTimeUtc" || it == "minimumVersionCode" }.sorted()
+        when (val result = SetupLinkParser.parse(uri?.scheme, uri?.host, parameters, ignored)) {
+            is SetupLinkParserResultAccepted -> showAccepted(result.link, result.ignoredParameters)
+            is SetupLinkParserResultRejected -> showRejected(result.reason)
+        }
+    }
+
+    private fun showAccepted(link: com.hiromishikata.meetingvoiceinput.domain.SetupLink, ignored: List<String>) {
+        val installed = packageManager.getPackageInfo(packageName, 0).longVersionCode.toInt()
+        val plan = SetupSavePlanner.plan(link, installed)
+        val message = "Update check time: ${link.updateCheckTimeUtc ?: "unchanged"}\nMinimum version (used for this check): ${link.minimumVersionCode ?: "not specified"}\n${formatIgnoredSettingsMessage(ignored)}"
+        setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(TextView(this@SetupLinkActivity).apply { text = message })
+            addView(Button(this@SetupLinkActivity).apply {
+                text = "Save"
+                setOnClickListener {
+                    val preferences = UpdatePreferences(this@SetupLinkActivity)
+                    plan.saveUpdateCheckTimeUtc?.let { preferences.updateCheckTimeUtc = it }
+                    UpdateScheduler.schedule(this@SetupLinkActivity)
+                    if (plan.startImmediateUpdate) UpdateScheduler.scheduleImmediateCheck(this@SetupLinkActivity)
+                    finish()
+                }
+            })
+        })
+    }
+
+    private fun showRejected(reason: String) { setContentView(TextView(this).apply { text = "The setup link was rejected: $reason" }) }
+}
+private typealias SetupLinkParserResultAccepted = com.hiromishikata.meetingvoiceinput.domain.SetupLinkResult.Accepted
+private typealias SetupLinkParserResultRejected = com.hiromishikata.meetingvoiceinput.domain.SetupLinkResult.Rejected
