@@ -1,21 +1,23 @@
 package com.hiromishikata.meetingvoiceinput.domain
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class UpdateTokenNoticesTest {
     @Test
-    fun rejectedTokenIsReportedAsInvalid() {
-        assertEquals(UpdateTokenNotice.INVALID, UpdateTokenNotices.forResponseCode(401))
-        assertEquals(UpdateTokenNotice.INVALID, UpdateTokenNotices.forResponseCode(403))
-    }
-
-    @Test
-    fun otherStatusCodesAreNotTokenProblems() {
-        assertNull(UpdateTokenNotices.forResponseCode(200))
-        assertNull(UpdateTokenNotices.forResponseCode(404))
-        assertNull(UpdateTokenNotices.forResponseCode(500))
+    fun responseCodesReportInvalidOnlyForRejectedStoredTokens() {
+        listOf(
+            Triple(401, true, UpdateTokenNotice.INVALID),
+            Triple(403, true, UpdateTokenNotice.INVALID),
+            Triple(401, false, null),
+            Triple(403, false, null),
+            Triple(200, true, null),
+            Triple(200, false, null),
+            Triple(404, true, null),
+            Triple(500, true, null),
+        ).forEach { (code, hasStoredToken, expected) ->
+            assertEquals(expected, UpdateTokenNotices.forResponseCode(code, hasStoredToken))
+        }
     }
 
     @Test
