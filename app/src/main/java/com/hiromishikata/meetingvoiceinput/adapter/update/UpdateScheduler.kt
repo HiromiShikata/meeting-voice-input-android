@@ -15,10 +15,17 @@ import java.util.concurrent.TimeUnit
 object UpdateScheduler {
     fun schedule(context: Context) {
         val preferences = UpdatePreferences(context)
+        val updateCheckTimeUtc = preferences.updateCheckTimeUtc
         val request = PeriodicWorkRequestBuilder<UpdateCheckWorker>(1, TimeUnit.DAYS)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .setInitialDelay(DailyUpdateSchedule.delayMillisUntilNextCheck(System.currentTimeMillis(), preferences.updateCheckTimeUtc), TimeUnit.MILLISECONDS).build()
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork("release-update-check", ExistingPeriodicWorkPolicy.UPDATE, request)
+            .setInitialDelay(DailyUpdateSchedule.delayMillisUntilNextCheck(System.currentTimeMillis(), updateCheckTimeUtc), TimeUnit.MILLISECONDS).build()
+        val policy = if (preferences.scheduledUpdateCheckTimeUtc == updateCheckTimeUtc) {
+            ExistingPeriodicWorkPolicy.KEEP
+        } else {
+            ExistingPeriodicWorkPolicy.REPLACE
+        }
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork("release-update-check", policy, request)
+        preferences.scheduledUpdateCheckTimeUtc = updateCheckTimeUtc
     }
 
     fun scheduleImmediateCheck(context: Context) {
