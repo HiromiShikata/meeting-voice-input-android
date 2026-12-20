@@ -12,6 +12,8 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.hiromishikata.meetingvoiceinput.adapter.storage.UpdatePreferences
 import com.hiromishikata.meetingvoiceinput.domain.ReleaseInfo
+import com.hiromishikata.meetingvoiceinput.domain.ReleaseResponseAction
+import com.hiromishikata.meetingvoiceinput.domain.ReleaseResponsePlanner
 import com.hiromishikata.meetingvoiceinput.domain.UpdateAuthorization
 import com.hiromishikata.meetingvoiceinput.domain.UpdateTokenNotice
 import com.hiromishikata.meetingvoiceinput.domain.UpdateTokenNotices
@@ -36,23 +38,28 @@ class UpdateCheckWorker(context: Context, parameters: WorkerParameters) : Corout
         try {
             val preferences = UpdatePreferences(applicationContext)
             val token = preferences.updateToken
-            val authorization = UpdateAuthorization.headerValue(token)
-            if (authorization == null) {
-                Log.w("UpdateCheckWorker", "No update token stored; the release list of the private repository cannot be read")
-                notifyTokenProblem(UpdateTokenNotices.forToken(token) ?: UpdateTokenNotice.MISSING)
-                return@withContext Result.success()
-            }
             val request = Request.Builder()
                 .url(ReleaseAssetSelector.releasesUrl("HiromiShikata", "meeting-voice-input-android"))
-                .header("Authorization", authorization)
                 .header("Accept", "application/vnd.github+json")
+                .apply {
+                    UpdateAuthorization.authorizationHeaders(token).forEach { (name, value) -> header(name, value) }
+                }
                 .build()
             val body = OkHttpClient.Builder().followRedirects(true).build().newCall(request).execute().use { response ->
-                val tokenNotice = UpdateTokenNotices.forResponseCode(response.code)
-                if (tokenNotice != null) {
-                    Log.w("UpdateCheckWorker", "GitHub rejected the update token: ${response.code}")
-                    notifyTokenProblem(tokenNotice)
-                    return@withContext Result.success()
+                when (ReleaseResponsePlanner.plan(response.code, UpdateAuthorization.headerValue(token) != null, isImmediate)) {
+                    ReleaseResponseAction.RETRY_LATER -> {
+                        Log.w("UpdateCheckWorker", "Anonymous update check was rate limited: ${response.code}")
+                        when (ImmediateUpdateRetryPlanner.plan(isImmediateRequest = isImmediate, failedWithNetworkError = true, previousAttempts = runAttemptCount)) {
+                            ImmediateUpdateRetry.RETRY -> return@withContext Result.retry()
+                            ImmediateUpdateRetry.GIVE_UP -> return@withContext Result.failure()
+                        }
+                    }
+                    ReleaseResponseAction.SHOW_REJECTED_TOKEN -> {
+                        Log.w("UpdateCheckWorker", "GitHub rejected the update token: ${response.code}")
+                        notifyTokenProblem(UpdateTokenNotice.INVALID)
+                        return@withContext Result.success()
+                    }
+                    ReleaseResponseAction.CONTINUE -> Unit
                 }
                 if (!response.isSuccessful) error("GitHub release request failed: ${response.code}")
                 response.body?.string() ?: error("Empty release response")
@@ -98,8 +105,10 @@ class UpdateCheckWorker(context: Context, parameters: WorkerParameters) : Corout
         val destination = File(applicationContext.filesDir, "updates/meeting-voice-input-${release.versionCode}.apk")
         destination.parentFile?.mkdirs()
         val request = Request.Builder().url(assetUrl)
-            .header("Authorization", "Bearer $token")
             .header("Accept", "application/octet-stream")
+            .apply {
+                UpdateAuthorization.authorizationHeaders(token).forEach { (name, value) -> header(name, value) }
+            }
             .build()
         OkHttpClient.Builder().followRedirects(true).build().newCall(request).execute().use { response ->
             if (!response.isSuccessful) error("APK download failed: ${response.code}")
