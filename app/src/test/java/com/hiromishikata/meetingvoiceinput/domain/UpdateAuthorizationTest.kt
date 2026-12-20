@@ -1,18 +1,19 @@
 package com.hiromishikata.meetingvoiceinput.domain
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class UpdateAuthorizationTest {
     @Test
-    fun blankTokenGivesNoHeader() {
-        assertNull(UpdateAuthorization.headerValue(""))
-        assertNull(UpdateAuthorization.headerValue("   "))
-    }
+    fun authorizationHeadersTrimTokenAndReturnExpectedHeaders() {
+        val cases = listOf(
+            "" to emptyMap(),
+            "   " to emptyMap(),
+            " abc " to mapOf("Authorization" to "Bearer abc")
+        )
 
-    @Test
-    fun storedTokenGivesABearerHeader() {
-        assertEquals("Bearer abc", UpdateAuthorization.headerValue(" abc "))
+        cases.forEach { (token, expectedHeaders) ->
+            assertEquals(expectedHeaders, UpdateAuthorization.authorizationHeaders(token))
+        }
     }
 }

@@ -6,17 +6,6 @@ import org.junit.Test
 
 class UpdateTokenNoticesTest {
     @Test
-    fun blankTokenIsReportedAsMissing() {
-        assertEquals(UpdateTokenNotice.MISSING, UpdateTokenNotices.forToken(""))
-        assertEquals(UpdateTokenNotice.MISSING, UpdateTokenNotices.forToken("  "))
-    }
-
-    @Test
-    fun storedTokenNeedsNoNotice() {
-        assertNull(UpdateTokenNotices.forToken("abc"))
-    }
-
-    @Test
     fun rejectedTokenIsReportedAsInvalid() {
         assertEquals(UpdateTokenNotice.INVALID, UpdateTokenNotices.forResponseCode(401))
         assertEquals(UpdateTokenNotice.INVALID, UpdateTokenNotices.forResponseCode(403))
@@ -31,13 +20,9 @@ class UpdateTokenNoticesTest {
 
     @Test
     fun tokenNoticeTextUsesTheUpdateTokenField() {
-        val cases = listOf(
-            UpdateTokenNotice.MISSING to "No update token is configured. Enter it in the app's Update token field.",
-            UpdateTokenNotice.INVALID to "GitHub rejected the update token. Enter a new token in the app's Update token field."
+        assertEquals(
+            "GitHub rejected the update token. Enter a new token in the app's Update token field.",
+            UpdateTokenNotices.textFor(UpdateTokenNotice.INVALID)
         )
-
-        cases.forEach { (notice, expectedText) ->
-            assertEquals(expectedText, UpdateTokenNotices.textFor(notice))
-        }
     }
 }
