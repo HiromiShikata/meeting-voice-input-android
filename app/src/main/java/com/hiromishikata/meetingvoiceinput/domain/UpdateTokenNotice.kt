@@ -8,6 +8,6 @@ object UpdateTokenNotices {
     }
 
     /** A stored token that GitHub rejects (revoked or expired) must be visible to the owner. */
-    fun forResponseCode(code: Int): UpdateTokenNotice? =
-        if (code == 401 || code == 403) UpdateTokenNotice.INVALID else null
+    fun forResponseCode(code: Int, hasStoredToken: Boolean): UpdateTokenNotice? =
+        if (hasStoredToken && (code == 401 || code == 403)) UpdateTokenNotice.INVALID else null
 }

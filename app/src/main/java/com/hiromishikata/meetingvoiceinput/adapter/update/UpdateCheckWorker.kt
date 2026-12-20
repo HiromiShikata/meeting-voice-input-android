@@ -44,7 +44,7 @@ class UpdateCheckWorker(context: Context, parameters: WorkerParameters) : Corout
                 }
                 .build()
             val body = OkHttpClient.Builder().followRedirects(true).build().newCall(request).execute().use { response ->
-                val tokenNotice = UpdateTokenNotices.forResponseCode(response.code)
+                val tokenNotice = UpdateTokenNotices.forResponseCode(response.code, hasStoredToken = UpdateAuthorization.headerValue(token) != null)
                 if (tokenNotice != null) {
                     Log.w("UpdateCheckWorker", "GitHub rejected the update token: ${response.code}")
                     notifyTokenProblem(tokenNotice)
