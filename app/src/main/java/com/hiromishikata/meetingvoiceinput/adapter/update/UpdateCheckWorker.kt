@@ -46,10 +46,13 @@ class UpdateCheckWorker(context: Context, parameters: WorkerParameters) : Corout
                 }
                 .build()
             val body = OkHttpClient.Builder().followRedirects(true).build().newCall(request).execute().use { response ->
-                when (ReleaseResponsePlanner.plan(response.code, UpdateAuthorization.headerValue(token) != null)) {
+                when (ReleaseResponsePlanner.plan(response.code, UpdateAuthorization.headerValue(token) != null, isImmediate)) {
                     ReleaseResponseAction.RETRY_LATER -> {
                         Log.w("UpdateCheckWorker", "Anonymous update check was rate limited: ${response.code}")
-                        return@withContext Result.retry()
+                        when (ImmediateUpdateRetryPlanner.plan(isImmediateRequest = isImmediate, failedWithNetworkError = true, previousAttempts = runAttemptCount)) {
+                            ImmediateUpdateRetry.RETRY -> return@withContext Result.retry()
+                            ImmediateUpdateRetry.GIVE_UP -> return@withContext Result.failure()
+                        }
                     }
                     ReleaseResponseAction.SHOW_REJECTED_TOKEN -> {
                         Log.w("UpdateCheckWorker", "GitHub rejected the update token: ${response.code}")
