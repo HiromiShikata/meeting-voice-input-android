@@ -36,16 +36,12 @@ class UpdateCheckWorker(context: Context, parameters: WorkerParameters) : Corout
         try {
             val preferences = UpdatePreferences(applicationContext)
             val token = preferences.updateToken
-            val authorization = UpdateAuthorization.headerValue(token)
-            if (authorization == null) {
-                Log.w("UpdateCheckWorker", "No update token stored; the release list of the private repository cannot be read")
-                notifyTokenProblem(UpdateTokenNotices.forToken(token) ?: UpdateTokenNotice.MISSING)
-                return@withContext Result.success()
-            }
             val request = Request.Builder()
                 .url(ReleaseAssetSelector.releasesUrl("HiromiShikata", "meeting-voice-input-android"))
-                .header("Authorization", authorization)
                 .header("Accept", "application/vnd.github+json")
+                .apply {
+                    UpdateAuthorization.authorizationHeaders(token).forEach { (name, value) -> header(name, value) }
+                }
                 .build()
             val body = OkHttpClient.Builder().followRedirects(true).build().newCall(request).execute().use { response ->
                 val tokenNotice = UpdateTokenNotices.forResponseCode(response.code)
@@ -98,8 +94,10 @@ class UpdateCheckWorker(context: Context, parameters: WorkerParameters) : Corout
         val destination = File(applicationContext.filesDir, "updates/meeting-voice-input-${release.versionCode}.apk")
         destination.parentFile?.mkdirs()
         val request = Request.Builder().url(assetUrl)
-            .header("Authorization", "Bearer $token")
             .header("Accept", "application/octet-stream")
+            .apply {
+                UpdateAuthorization.authorizationHeaders(token).forEach { (name, value) -> header(name, value) }
+            }
             .build()
         OkHttpClient.Builder().followRedirects(true).build().newCall(request).execute().use { response ->
             if (!response.isSuccessful) error("APK download failed: ${response.code}")

@@ -28,11 +28,13 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
       - name: Decode keystore
         run: printf '%s' '${{ secrets.RELEASE_KEYSTORE_BASE64 }}' | base64 --decode > "$RUNNER_TEMP/release.jks"
+      - name: Set version code
+        run: echo "VERSION_CODE=$((GITHUB_RUN_NUMBER + 13))" >> "$GITHUB_ENV"
       - name: Build release
         env: { RELEASE_KEYSTORE_PATH: '${{ runner.temp }}/release.jks', RELEASE_KEYSTORE_PASSWORD: '${{ secrets.RELEASE_KEYSTORE_PASSWORD }}' }
-        run: ./gradlew --no-daemon assembleRelease -PversionCodeOverride=${{ github.run_number }}
+        run: ./gradlew --no-daemon assembleRelease -PversionCodeOverride=$VERSION_CODE
       - name: Publish
-        env: { GH_TOKEN: '${{ github.token }}', VERSION_CODE: '${{ github.run_number }}' }
+        env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           set -euo pipefail
           apk="meeting-voice-input-${VERSION_CODE}.apk"
