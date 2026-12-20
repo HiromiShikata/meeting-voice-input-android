@@ -44,6 +44,10 @@ class UpdateCheckWorker(context: Context, parameters: WorkerParameters) : Corout
                 }
                 .build()
             val body = OkHttpClient.Builder().followRedirects(true).build().newCall(request).execute().use { response ->
+                if (UpdateAuthorization.isAnonymousRateLimited(response.code, UpdateAuthorization.headerValue(token) != null)) {
+                    Log.w("UpdateCheckWorker", "Anonymous update check was rate limited: ${response.code}")
+                    return@withContext Result.retry()
+                }
                 val tokenNotice = UpdateTokenNotices.forResponseCode(response.code, hasStoredToken = UpdateAuthorization.headerValue(token) != null)
                 if (tokenNotice != null) {
                     Log.w("UpdateCheckWorker", "GitHub rejected the update token: ${response.code}")
