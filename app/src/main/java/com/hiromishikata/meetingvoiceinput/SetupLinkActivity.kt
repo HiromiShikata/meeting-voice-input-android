@@ -17,6 +17,7 @@ import com.hiromishikata.meetingvoiceinput.domain.SetupSavePlanner
 class SetupLinkActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        useDarkStatusBarIcons()
         val uri = intent.data
         val names = uri?.queryParameterNames.orEmpty()
         val parameters = names.filter { it == "updateCheckTimeUtc" || it == "minimumVersionCode" }
