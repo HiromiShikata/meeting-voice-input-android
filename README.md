@@ -13,3 +13,9 @@ An Android app that inserts Japanese speech into a text field during a meeting.
 If the voice input target does not support text setting, the app switches to paste. This replaces the clipboard contents with the text being pasted.
 
 The minimum version in a setup link is used once for the update check and is not stored.
+
+## Setup link
+
+The setup link page is at https://hiromishikata.github.io/meeting-voice-input-android/. Values go after `#` in the URL. Supported values are `updateCheckTimeUtc` (HH:MM, UTC, 24-hour) and `minimumVersionCode` (positive integer). The page never accepts an update token.
+
+Example: https://hiromishikata.github.io/meeting-voice-input-android/#updateCheckTimeUtc=11:30
