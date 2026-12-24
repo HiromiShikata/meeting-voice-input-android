@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="no-referrer">
+  <title>Meeting Voice Input Setup</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: system-ui, sans-serif;
+    }
+
+    body {
+      margin: 0 auto;
+      max-width: 40rem;
+      padding: 2rem 1rem;
+      line-height: 1.6;
+    }
+
+    button {
+      width: 100%;
+      padding: 1rem;
+      border: 0;
+      border-radius: 0.5rem;
+      background: #146c43;
+      color: #fff;
+      font-size: 1.2rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <h1>Meeting Voice Input</h1>
+  <p id="message"></p>
+  <button id="open-app" type="button" hidden>Open setup</button>
+  <script>
+    (function (location, history, navigator, document) {
+      "use strict";
+
+      var message = document.getElementById("message");
+      var button = document.getElementById("open-app");
+      var fallbackUrl = "https://github.com/HiromiShikata/meeting-voice-input-android/releases/latest/download/meeting-voice-input.apk";
+      var values = {};
+      var valid = true;
+      var fragment = location.hash;
+      history.replaceState(null, "", location.pathname + location.search);
+
+      if (fragment.charAt(0) === "#") {
+        fragment = fragment.slice(1);
+      }
+
+      if (fragment !== "") {
+        var seenKeys = {};
+        var pairs = fragment.split("&");
+
+        for (var pairIndex = 0; pairIndex < pairs.length; pairIndex += 1) {
+          var separatorIndex = pairs[pairIndex].indexOf("=");
+          if (separatorIndex < 0) {
+            valid = false;
+            break;
+          }
+
+          var key = pairs[pairIndex].slice(0, separatorIndex);
+          var encodedValue = pairs[pairIndex].slice(separatorIndex + 1);
+          if (key !== "updateCheckTimeUtc" && key !== "minimumVersionCode") {
+            valid = false;
+            break;
+          }
+          if (seenKeys[key]) {
+            valid = false;
+            break;
+          }
+
+          try {
+            values[key] = decodeURIComponent(encodedValue);
+          } catch (error) {
+            valid = false;
+            break;
+          }
+          seenKeys[key] = true;
+        }
+      }
+
+      if (valid && Object.prototype.hasOwnProperty.call(values, "updateCheckTimeUtc") && !/^([01]\d|2[0-3]):[0-5]\d$/.test(values.updateCheckTimeUtc)) {
+        valid = false;
+      }
+      if (valid && Object.prototype.hasOwnProperty.call(values, "minimumVersionCode") && !/^\d+$/.test(values.minimumVersionCode)) {
+        valid = false;
+      }
+      if (valid && Object.prototype.hasOwnProperty.call(values, "minimumVersionCode")) {
+        var versionCode = Number(values.minimumVersionCode);
+        if (versionCode < 1 || versionCode > 2147483647) {
+          valid = false;
+        }
+      }
+
+      if (navigator.userAgent.indexOf("Android") < 0) {
+        message.textContent = "Please open this page in Chrome on Android.";
+      } else if (!valid) {
+        message.textContent = "This link is invalid.";
+      } else {
+        var queryParts = [];
+        if (Object.prototype.hasOwnProperty.call(values, "updateCheckTimeUtc")) {
+          queryParts.push("updateCheckTimeUtc=" + encodeURIComponent(values.updateCheckTimeUtc));
+        }
+        if (Object.prototype.hasOwnProperty.call(values, "minimumVersionCode")) {
+          queryParts.push("minimumVersionCode=" + encodeURIComponent(values.minimumVersionCode));
+        }
+
+        var intent = "intent://setup";
+        if (queryParts.length > 0) {
+          intent += "?" + queryParts.join("&");
+        }
+        intent += "#Intent;scheme=meetingvoiceinput;package=com.hiromishikata.meetingvoiceinput;S.browser_fallback_url=" + encodeURIComponent(fallbackUrl) + ";end";
+        message.textContent = "Opening the app.";
+        button.hidden = false;
+        button.addEventListener("click", function () {
+          location.href = intent;
+        });
+        location.href = intent;
+      }
+    }(location, history, navigator, document));
+  </script>
+</body>
+</html>
