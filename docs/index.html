@@ -41,6 +41,7 @@
       "use strict";
 
       var message = document.getElementById("message");
+      var button = document.getElementById("open-app");
       var fallbackUrl = "https://github.com/HiromiShikata/meeting-voice-input-android/releases/latest/download/meeting-voice-input.apk";
       var values = {};
       var valid = true;
@@ -115,6 +116,10 @@
         }
         intent += "#Intent;scheme=meetingvoiceinput;package=com.hiromishikata.meetingvoiceinput;S.browser_fallback_url=" + encodeURIComponent(fallbackUrl) + ";end";
         message.textContent = "Opening the app.";
+        button.hidden = false;
+        button.addEventListener("click", function () {
+          location.href = intent;
+        });
         location.href = intent;
       }
     }(location, history, navigator, document));
