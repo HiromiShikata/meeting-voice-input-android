@@ -5,9 +5,12 @@ import android.os.Bundle
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.hiromishikata.meetingvoiceinput.adapter.storage.UpdatePreferences
 import com.hiromishikata.meetingvoiceinput.adapter.update.UpdateScheduler
 import com.hiromishikata.meetingvoiceinput.domain.formatIgnoredSettingsMessage
+import com.hiromishikata.meetingvoiceinput.domain.MainContentPaddingCalculator
 import com.hiromishikata.meetingvoiceinput.domain.SetupLinkParser
 import com.hiromishikata.meetingvoiceinput.domain.SetupSavePlanner
 
@@ -42,10 +45,31 @@ class SetupLinkActivity : Activity() {
                     finish()
                 }
             })
-        })
+        }.withSystemBarPadding())
     }
 
-    private fun showRejected(reason: String) { setContentView(TextView(this).apply { text = "The setup link was rejected: $reason" }) }
+    private fun showRejected(reason: String) {
+        setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(TextView(this@SetupLinkActivity).apply { text = "The setup link was rejected: $reason" })
+        }.withSystemBarPadding())
+    }
+
+    private fun LinearLayout.withSystemBarPadding(): LinearLayout {
+        setPadding(32, 32, 32, 32)
+        ViewCompat.setOnApplyWindowInsetsListener(this) { view, insets ->
+            val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val padding = MainContentPaddingCalculator.calculate(
+                systemBars.left,
+                systemBars.top,
+                systemBars.right,
+                systemBars.bottom,
+            )
+            view.setPadding(padding.leftPx, padding.topPx, padding.rightPx, padding.bottomPx)
+            insets
+        }
+        return this
+    }
 }
 private typealias SetupLinkParserResultAccepted = com.hiromishikata.meetingvoiceinput.domain.SetupLinkResult.Accepted
 private typealias SetupLinkParserResultRejected = com.hiromishikata.meetingvoiceinput.domain.SetupLinkResult.Rejected
