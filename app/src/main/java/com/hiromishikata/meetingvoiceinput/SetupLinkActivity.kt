@@ -32,7 +32,7 @@ class SetupLinkActivity : Activity() {
         val installed = packageManager.getPackageInfo(packageName, 0).longVersionCode.toInt()
         val plan = SetupSavePlanner.plan(link, installed)
         val message = "Update check time: ${link.updateCheckTimeUtc ?: "unchanged"}\nMinimum version (used for this check): ${link.minimumVersionCode ?: "not specified"}\n${formatIgnoredSettingsMessage(ignored)}"
-        setContentView(LinearLayout(this).apply {
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(TextView(this@SetupLinkActivity).apply { text = message })
             addView(Button(this@SetupLinkActivity).apply {
@@ -45,14 +45,18 @@ class SetupLinkActivity : Activity() {
                     finish()
                 }
             })
-        }.withSystemBarPadding())
+        }.withSystemBarPadding()
+        setContentView(root)
+        ViewCompat.requestApplyInsets(root)
     }
 
     private fun showRejected(reason: String) {
-        setContentView(LinearLayout(this).apply {
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(TextView(this@SetupLinkActivity).apply { text = "The setup link was rejected: $reason" })
-        }.withSystemBarPadding())
+        }.withSystemBarPadding()
+        setContentView(root)
+        ViewCompat.requestApplyInsets(root)
     }
 
     private fun LinearLayout.withSystemBarPadding(): LinearLayout {
