@@ -225,3 +225,80 @@ test("handles setup link fragments", async () => {
     assert.deepEqual(historyCalls, [[null, "", "/meeting-voice-input-android/?source=test"]], testCase.name);
   }
 });
+
+test("controls the manual open button", async () => {
+  const source = await readFile(new URL("./index.html", import.meta.url), "utf8");
+  const scriptStart = source.indexOf("<script>") + "<script>".length;
+  const scriptEnd = source.indexOf("</script>", scriptStart);
+  const script = source.slice(scriptStart, scriptEnd);
+  const buttonCases = [
+    {
+      name: "reveals the button for a valid Android setup link",
+      fragment: "updateCheckTimeUtc=12%3A34&minimumVersionCode=42",
+      userAgent: "Mozilla/5.0 (Linux; Android 14) Chrome/120",
+      intentQuery: "?updateCheckTimeUtc=12%3A34&minimumVersionCode=42",
+      visible: true,
+    },
+    {
+      name: "keeps the button hidden for an invalid setup link",
+      fragment: "updateToken=abc",
+      userAgent: "Android",
+      intentQuery: null,
+      visible: false,
+    },
+    {
+      name: "keeps the button hidden outside Android",
+      fragment: "updateCheckTimeUtc=12%3A34&minimumVersionCode=42",
+      userAgent: "Mozilla/5.0 (X11; Linux x86_64) Chrome/120",
+      intentQuery: null,
+      visible: false,
+    },
+  ];
+
+  for (const testCase of buttonCases) {
+    const messageElement = { textContent: "" };
+    const clickListeners = [];
+    const openAppButton = {
+      hidden: true,
+      addEventListener(type, listener) {
+        if (type === "click") {
+          clickListeners.push(listener);
+        }
+      },
+    };
+    const navigation = { href: null };
+    const location = {
+      hash: `#${testCase.fragment}`,
+      pathname: "/meeting-voice-input-android/",
+      search: "?source=test",
+    };
+    Object.defineProperty(location, "href", {
+      get() {
+        return navigation.href;
+      },
+      set(value) {
+        navigation.href = value;
+      },
+    });
+    const context = {
+      location,
+      history: { replaceState() {} },
+      navigator: { userAgent: testCase.userAgent },
+      document: {
+        getElementById(id) {
+          return id === "open-app" ? openAppButton : messageElement;
+        },
+      },
+    };
+
+    vm.runInNewContext(script, context);
+
+    assert.equal(openAppButton.hidden, !testCase.visible, testCase.name);
+    assert.equal(clickListeners.length, testCase.visible ? 1 : 0, testCase.name);
+    if (testCase.visible) {
+      const intentUrl = `intent://setup${testCase.intentQuery}${intentSuffix}`;
+      clickListeners[0]();
+      assert.equal(navigation.href, intentUrl, testCase.name);
+    }
+  }
+});
