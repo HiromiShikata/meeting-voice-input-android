@@ -185,6 +185,10 @@ test("handles setup link fragments", async () => {
 
   for (const testCase of cases) {
     const messageElement = { textContent: "" };
+    const openAppButton = {
+      hidden: true,
+      addEventListener() {},
+    };
     const navigation = { href: null };
     const location = {
       hash: testCase.fragment === "" ? "#" : `#${testCase.fragment}`,
@@ -209,8 +213,8 @@ test("handles setup link fragments", async () => {
       },
       navigator: { userAgent: testCase.userAgent },
       document: {
-        getElementById() {
-          return messageElement;
+        getElementById(id) {
+          return id === "open-app" ? openAppButton : messageElement;
         },
       },
     };
