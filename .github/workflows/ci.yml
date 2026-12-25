@@ -20,5 +20,14 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with: { distribution: temurin, java-version: '27' }
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
-      - run: ./gradlew --no-daemon --continue testDebugUnitTest lintDebug
+      - name: Run unit tests and lint, retrying only Maven Central rate limits
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            ./gradlew --no-daemon --continue testDebugUnitTest lintDebug 2>&1 | tee "$RUNNER_TEMP/gradle.log" && exit 0
+            grep -q 'status code 429' "$RUNNER_TEMP/gradle.log" || exit 1
+            echo "Maven Central returned HTTP 429 (attempt $attempt); retrying in 60 seconds"
+            sleep 60
+          done
+          exit 1
       - run: node --test docs/index.test.mjs
