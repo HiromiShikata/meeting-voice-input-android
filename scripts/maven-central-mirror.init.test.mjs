@@ -40,21 +40,17 @@ rootProject.name = "maven-central-mirror-fixture"
   id "java"
 }
 
-tasks.withType(Test).configureEach {
-  doFirst {
-    println("test-system-property: robolectric.dependency.repo.url=" + systemProperties["robolectric.dependency.repo.url"])
-    println("test-system-property: robolectric.dependency.repo.id=" + systemProperties["robolectric.dependency.repo.id"])
-  }
-}
-
 tasks.register("printRepositories") {
   doLast {
-    settings.pluginManagement.repositories.each { repository ->
+    gradle.settings.pluginManagement.repositories.each { repository ->
       println("plugin-repository: " + repository.name + "|" + repository.url)
     }
-    settings.dependencyResolutionManagement.repositories.each { repository ->
+    gradle.settings.dependencyResolutionManagement.repositories.each { repository ->
       println("dependency-repository: " + repository.name + "|" + repository.url)
     }
+    def testSystemProperties = tasks.getByName("test").systemProperties
+    println("test-system-property: robolectric.dependency.repo.url=" + testSystemProperties["robolectric.dependency.repo.url"])
+    println("test-system-property: robolectric.dependency.repo.id=" + testSystemProperties["robolectric.dependency.repo.id"])
   }
 }
 `,
@@ -62,7 +58,7 @@ tasks.register("printRepositories") {
 
     const result = spawnSync(
       gradlePath,
-      ["--no-daemon", "--offline", "--init-script", initScriptPath, "printRepositories", "test"],
+      ["--no-daemon", "--offline", "--init-script", initScriptPath, "printRepositories"],
       {
         cwd: fixtureDirectory,
         env: { ...process.env },
