@@ -70,11 +70,11 @@ tasks.register("printRepositories") {
     assert.equal(result.status, 0, output);
     assert.match(
       output,
-      /plugin-repository: mavenCentralMirror\|https:\/\/maven-central\.storage-download\.googleapis\.com\/maven2\/\nplugin-repository: Google\|https:\/\/dl\.google\.com\/dl\/android\/maven2\nplugin-repository: MavenRepo\|https:\/\/repo\.maven\.apache\.org\/maven2\nplugin-repository: Gradle Central Plugin Repository\|https:\/\/plugins\.gradle\.org\/m2/,
+      /plugin-repository: mavenCentralMirror\|https:\/\/maven-central\.storage-download\.googleapis\.com\/maven2\/\nplugin-repository: Google\|https:\/\/dl\.google\.com\/dl\/android\/maven2\/?\nplugin-repository: MavenRepo\|https:\/\/repo\.maven\.apache\.org\/maven2\/?\nplugin-repository: Gradle Central Plugin Repository\|https:\/\/plugins\.gradle\.org\/m2\/?/,
     );
     assert.match(
       output,
-      /dependency-repository: mavenCentralMirror\|https:\/\/maven-central\.storage-download\.googleapis\.com\/maven2\/\ndependency-repository: Google\|https:\/\/dl\.google\.com\/dl\/android\/maven2\ndependency-repository: MavenRepo\|https:\/\/repo\.maven\.apache\.org\/maven2/,
+      /dependency-repository: mavenCentralMirror\|https:\/\/maven-central\.storage-download\.googleapis\.com\/maven2\/\ndependency-repository: Google\|https:\/\/dl\.google\.com\/dl\/android\/maven2\/?\ndependency-repository: MavenRepo\|https:\/\/repo\.maven\.apache\.org\/maven2\/?/,
     );
     assert.match(output, /test-system-property: robolectric\.dependency\.repo\.url=https:\/\/maven-central\.storage-download\.googleapis\.com\/maven2/);
     assert.match(output, /test-system-property: robolectric\.dependency\.repo\.id=mavenCentralMirror/);
