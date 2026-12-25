@@ -20,5 +20,5 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with: { distribution: temurin, java-version: '27' }
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
-      - run: scripts/retry-on-maven-rate-limit.sh "$RUNNER_TEMP/gradle.log" ./gradlew --no-daemon --continue testDebugUnitTest lintDebug
-      - run: node --test docs/index.test.mjs scripts/retry-on-maven-rate-limit.test.mjs
+      - run: ./gradlew --no-daemon --init-script scripts/maven-central-mirror.init.gradle --continue testDebugUnitTest lintDebug
+      - run: node --test docs/index.test.mjs scripts/maven-central-mirror.init.test.mjs
