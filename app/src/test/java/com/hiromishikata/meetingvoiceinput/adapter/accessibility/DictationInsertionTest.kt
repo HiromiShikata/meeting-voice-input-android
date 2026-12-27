@@ -1,5 +1,6 @@
 package com.hiromishikata.meetingvoiceinput.adapter.accessibility
 
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
@@ -141,6 +142,18 @@ class DictationInsertionTest {
         val clipboard = service.getSystemService(ClipboardManager::class.java)
         assertEquals("dictated", clipboard.primaryClip!!.getItemAt(0).coerceToText(service).toString())
         assertTrue(shadowOf(node).getPerformedActionsWithArgs().any { it.first == AccessibilityNodeInfo.ACTION_PASTE })
+    }
+
+    @Test
+    fun pasteFallbackMarksTheDictationClipboardTextAsSensitive() {
+        val node = node("hint", showingHint = true, selectionStart = 0, selectionEnd = 0)
+        listen(node) { action, _ -> action == AccessibilityNodeInfo.ACTION_PASTE }
+
+        service.insertIntoNode(node, "dictated")
+
+        val clip = service.getSystemService(ClipboardManager::class.java).primaryClip!!
+        assertTrue(clip.description.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true)
+        assertEquals("dictated", clip.getItemAt(0).coerceToText(service).toString())
     }
 
     private fun node(text: String, showingHint: Boolean, selectionStart: Int, selectionEnd: Int): AccessibilityNodeInfo {
