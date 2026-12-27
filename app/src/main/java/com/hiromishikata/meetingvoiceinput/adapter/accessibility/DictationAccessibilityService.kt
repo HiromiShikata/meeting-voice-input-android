@@ -9,9 +9,11 @@ import android.media.MediaRecorder
 import android.os.Bundle
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ClipDescription
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.os.PersistableBundle
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Log
@@ -147,7 +149,9 @@ class DictationAccessibilityService : AccessibilityService() {
         val setTextSucceeded = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
         var pasteSucceeded: Boolean? = null
         if (!setTextSucceeded) {
-            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("dictation", inserted))
+            val clip = ClipData.newPlainText("dictation", inserted)
+            clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
+            getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
             pasteSucceeded = node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
         }
         val insertionMethod = InsertionMethodPlanner.plan(true, setTextSucceeded, pasteSucceeded)
