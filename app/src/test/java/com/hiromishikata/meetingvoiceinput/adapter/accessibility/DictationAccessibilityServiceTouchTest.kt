@@ -19,7 +19,6 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowAudioRecord
 
 @RunWith(RobolectricTestRunner::class)
 @Config(shadows = [TouchAudioRecordShadow::class])
@@ -38,7 +37,7 @@ class DictationAccessibilityServiceTouchTest {
             }
         }
         service = Robolectric.setupService(DictationAccessibilityService::class.java)
-        service.onServiceConnected()
+        invoke("onServiceConnected")
         shadowOf(service.application).grantPermissions(Manifest.permission.RECORD_AUDIO)
     }
 
@@ -110,10 +109,16 @@ class DictationAccessibilityServiceTouchTest {
 }
 
 @org.robolectric.annotation.Implements(AudioRecord::class)
-class TouchAudioRecordShadow : ShadowAudioRecord() {
-    @org.robolectric.annotation.Implementation
-    fun startRecording() = Unit
+class TouchAudioRecordShadow {
+    companion object {
+        @JvmStatic
+        @org.robolectric.annotation.Implementation
+        fun native_get_min_buff_size(sampleRateInHz: Int, channelConfig: Int, audioFormat: Int): Int = 3200
+    }
 
     @org.robolectric.annotation.Implementation
-    fun read(audioData: ByteArray, offsetInBytes: Int, sizeInBytes: Int): Int = 0
+    fun native_start(event: Int, syncEvent: Int): Int = 0
+
+    @org.robolectric.annotation.Implementation
+    fun native_read_in_byte_array(audioData: ByteArray, offsetInBytes: Int, sizeInBytes: Int, blocking: Boolean): Int = 0
 }

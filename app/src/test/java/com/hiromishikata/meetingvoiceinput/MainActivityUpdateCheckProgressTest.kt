@@ -147,7 +147,7 @@ class MainActivityUpdateCheckProgressTest {
         }
         assertTrue(expected(WorkManager.getInstance(context).getWorkInfosByTag(UpdateCheckWorker::class.java.name).get()
             .filter { it.periodicityInfo == null }
-            .last())
+            .last()))
     }
 
     private fun waitForText(scenario: ActivityScenario<MainActivity>, expected: String) {

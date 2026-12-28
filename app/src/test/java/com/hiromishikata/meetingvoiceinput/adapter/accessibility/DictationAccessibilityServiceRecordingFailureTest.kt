@@ -18,7 +18,6 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowAudioRecord
 import org.robolectric.shadows.ShadowToast
 
 @RunWith(RobolectricTestRunner::class)
@@ -40,7 +39,7 @@ class DictationAccessibilityServiceRecordingFailureTest {
             }
         }
         service = Robolectric.setupService(DictationAccessibilityService::class.java)
-        service.onServiceConnected()
+        invoke("onServiceConnected")
         shadowOf(service.application).grantPermissions(Manifest.permission.RECORD_AUDIO)
         shadowOf(service.application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         service.getSystemService(android.app.NotificationManager::class.java).cancelAll()
@@ -103,7 +102,7 @@ class DictationAccessibilityServiceRecordingFailureTest {
 }
 
 @org.robolectric.annotation.Implements(AudioRecord::class)
-class RecordingFailureAudioRecordShadow : ShadowAudioRecord() {
+class RecordingFailureAudioRecordShadow {
     enum class FailureMode { START_RECORDING, CREATE_AUDIO_RECORD, READ_FAILURE }
 
     companion object {
@@ -111,18 +110,19 @@ class RecordingFailureAudioRecordShadow : ShadowAudioRecord() {
 
         @JvmStatic
         @org.robolectric.annotation.Implementation
-        fun getMinBufferSize(sampleRateInHz: Int, channelConfig: Int, audioFormat: Int): Int {
+        fun native_get_min_buff_size(sampleRateInHz: Int, channelConfig: Int, audioFormat: Int): Int {
             if (current == FailureMode.CREATE_AUDIO_RECORD) throw IllegalStateException("recorder unavailable")
             return 3200
         }
     }
 
     @org.robolectric.annotation.Implementation
-    fun startRecording() {
+    fun native_start(event: Int, syncEvent: Int): Int {
         if (current == FailureMode.START_RECORDING) throw IllegalStateException("recording unavailable")
+        return 0
     }
 
     @org.robolectric.annotation.Implementation
-    fun read(audioData: ByteArray, offsetInBytes: Int, sizeInBytes: Int): Int =
+    fun native_read_in_byte_array(audioData: ByteArray, offsetInBytes: Int, sizeInBytes: Int, blocking: Boolean): Int =
         if (current == FailureMode.READ_FAILURE) -1 else 0
 }
