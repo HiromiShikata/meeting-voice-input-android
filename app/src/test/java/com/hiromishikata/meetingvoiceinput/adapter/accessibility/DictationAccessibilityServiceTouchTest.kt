@@ -3,9 +3,12 @@ package com.hiromishikata.meetingvoiceinput.adapter.accessibility
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.graphics.Rect
 import android.media.AudioRecord
+import android.os.Bundle
 import android.os.Looper
 import android.speech.RecognitionListener
+import android.speech.SpeechRecognizer
 import android.view.MotionEvent
 import android.view.Gravity
 import android.view.ViewConfiguration
@@ -27,12 +30,14 @@ import org.robolectric.annotation.Config
 class DictationAccessibilityServiceTouchTest {
     private val originalSpeechSessions = DictationAccessibilityService.speechSessions
     private lateinit var service: DictationAccessibilityService
+    private lateinit var recognitionListener: RecognitionListener
 
     @Before
     fun setUp() {
         DictationAccessibilityService.speechSessions = object : SpeechSessions {
             override fun isAvailable(context: Context) = true
             override fun create(context: Context, listener: RecognitionListener) = object : SpeechSession {
+                init { recognitionListener = listener }
                 override fun start(intent: Intent) = Unit
                 override fun finish() = Unit
                 override fun destroy() = Unit
@@ -61,7 +66,7 @@ class DictationAccessibilityServiceTouchTest {
         dispatch(button, MotionEvent.ACTION_UP, 100f + slop, 100f)
 
         assertEquals(initial, buttonLocation(button))
-        assertEquals("🎙️", button.text.toString())
+        assertEquals("🔴", button.text.toString())
     }
 
     @Test
@@ -71,7 +76,20 @@ class DictationAccessibilityServiceTouchTest {
         dispatch(button, MotionEvent.ACTION_DOWN, 100f, 100f)
         dispatch(button, MotionEvent.ACTION_UP, 100f, 100f)
 
-        assertEquals("🎙️", button.text.toString())
+        assertEquals("🔴", button.text.toString())
+    }
+
+    @Test
+    fun keepsTheListeningLabelWhenPartialTextIsBlank() {
+        val button = button()
+
+        dispatch(button, MotionEvent.ACTION_DOWN, 100f, 100f)
+        dispatch(button, MotionEvent.ACTION_UP, 100f, 100f)
+        recognitionListener.onPartialResults(Bundle().apply {
+            putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf(""))
+        })
+
+        assertEquals("🔴", button.text.toString())
     }
 
     @Test
@@ -105,6 +123,17 @@ class DictationAccessibilityServiceTouchTest {
 
         assertEquals(initial.first + distance, params.x)
         assertEquals(initial.second + distance, params.y)
+    }
+
+    @Test
+    fun excludesTheLaidOutButtonFromSystemGestureInterception() {
+        val button = button()
+        val width = 240
+        val height = 96
+
+        button.layout(0, 0, width, height)
+
+        assertEquals(listOf(Rect(0, 0, width, height)), button.systemGestureExclusionRects)
     }
 
     private fun button(): TextView = DictationAccessibilityService::class.java.getDeclaredField("button")

@@ -64,7 +64,7 @@ class DictationAccessibilityServiceRecordingFailureTest {
         invoke("startDictation")
 
         assertEquals("🎙", button().text.toString())
-        assertEquals("Cannot start recording. Close other apps using the microphone, then try again.", ShadowToast.getTextOfLatestToast())
+        assertEquals("Cannot record. Close other apps using the mic, then retry.", ShadowToast.getTextOfLatestToast())
         assertEquals(1, destroyedSessions)
     }
 
@@ -75,8 +75,8 @@ class DictationAccessibilityServiceRecordingFailureTest {
         invoke("startDictation")
 
         assertEquals("🎙", button().text.toString())
-        assertEquals("Cannot start recording. Close other apps using the microphone, then try again.", ShadowToast.getTextOfLatestToast())
-        assertEquals(0, destroyedSessions)
+        assertEquals("Cannot record. Close other apps using the mic, then retry.", ShadowToast.getTextOfLatestToast())
+        assertEquals(1, destroyedSessions)
     }
 
     @Test
@@ -85,7 +85,7 @@ class DictationAccessibilityServiceRecordingFailureTest {
 
         invoke("startDictation")
 
-        waitForToast("Recording stopped because the microphone failed.")
+        waitForToast("Recording stopped: the microphone failed.")
         assertEquals("🎙", button().text.toString())
         assertNotNull(shadowOf(service.getSystemService(android.app.NotificationManager::class.java)).getNotification(4))
     }
@@ -100,7 +100,7 @@ class DictationAccessibilityServiceRecordingFailureTest {
         })
         RecordingFailureAudioRecordShadow.allowFailureAfterPartial = true
 
-        waitForToast("Recording stopped because the microphone failed.")
+        waitForToast("Recording stopped: the microphone failed.")
 
         assertEquals(1, ShadowLog.getLogsForTag("DictationService").count { it.msg.contains("no focused editable field") })
     }

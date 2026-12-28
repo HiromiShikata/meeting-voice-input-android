@@ -25,8 +25,8 @@ class DictationStartPlannerTest {
     fun explainsEveryProblemOutcomeAndLeavesSuccessSilent() {
         val cases = listOf(
             Triple(DictationStart.START, "🎙", ""),
-            Triple(DictationStart.MICROPHONE_NOT_ALLOWED, "No mic access", "Voice input did not start: microphone permission is not allowed. Open Meeting Voice Input and tap the permission button."),
-            Triple(DictationStart.RECOGNIZER_UNAVAILABLE, "No recognizer", "Voice input did not start: this device has no speech recognition service available."),
+            Triple(DictationStart.MICROPHONE_NOT_ALLOWED, "No mic access", "Microphone not allowed. Allow it in Meeting Voice Input."),
+            Triple(DictationStart.RECOGNIZER_UNAVAILABLE, "No recognizer", "No speech recognition service on this device."),
         )
         cases.forEach { (start, label, explanation) ->
             assertEquals(label, DictationStartMessages.buttonLabel(start))
