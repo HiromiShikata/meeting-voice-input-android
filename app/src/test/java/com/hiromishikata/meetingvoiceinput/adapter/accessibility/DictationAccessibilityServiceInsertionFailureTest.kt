@@ -65,6 +65,9 @@ class DictationAccessibilityServiceInsertionFailureTest {
     @Test
     fun refusalBySetTextAndPasteShowsInputErrorWhileDictationIsRunning() {
         val node = node("", true)
+        listen(node) { action, _ ->
+            action != AccessibilityNodeInfo.ACTION_SET_TEXT && action != AccessibilityNodeInfo.ACTION_PASTE
+        }
         AccessibilityServiceShadow.rootInActiveWindow = node
         listeners[0].onSegmentResults(bundle("dictated"))
 
