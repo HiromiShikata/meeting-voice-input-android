@@ -144,6 +144,15 @@ scenario_fresh() {
     tap text "Settings"
     tap contains "Allow from this source"
     back
+    # The settings page can ignore the first Back, and the installer can close when the permission changes.
+    for _ in 1 2 3; do
+      wait_for text "Install" 8 && break
+      if found contains "Allow from this source" >/dev/null; then
+        back
+      else
+        tap_if contains "meeting-voice-input.apk"
+      fi
+    done
   fi
   shot installer-confirmation
   tap text "Install" || return
