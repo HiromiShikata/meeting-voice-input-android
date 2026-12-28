@@ -135,7 +135,7 @@ class DictationAccessibilityServiceInsertionFailureTest {
         refuseInsertion = false
         listeners[0].onSegmentResults(bundle("final"))
 
-        assertEquals("finalexisting", setTextValues.last())
+        assertEquals("existingfinal", setTextValues.last())
     }
 
     @Test
