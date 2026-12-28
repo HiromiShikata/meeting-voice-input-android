@@ -320,8 +320,14 @@ class DictationAccessibilityService : AccessibilityService() {
             pendingStart = -1
             pendingEnd = -1
         }
-        insertText(inserted)
-        if (node != null) pendingEnd = pendingStart + inserted.length
+        val insertionMethod = insertText(inserted)
+        if (node != null && (insertionMethod == InsertionMethod.SET_TEXT || insertionMethod == InsertionMethod.PASTE_DICTATED_TEXT)) {
+            pendingEnd = pendingStart + inserted.length
+        } else {
+            pendingNode = null
+            pendingStart = -1
+            pendingEnd = -1
+        }
     }
 
     internal fun insertIntoNode(node: AccessibilityNodeInfo, inserted: String): InsertionMethod {
@@ -351,7 +357,10 @@ class DictationAccessibilityService : AccessibilityService() {
         val result = TextInsertion.insertAtSelection(existing, pendingStart, pendingEnd, inserted)
         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, result.text) }
         if (node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) moveSelection(node, result.selection)
-        else Log.e(TAG, "Failed to replace pending text with ACTION_SET_TEXT")
+        else {
+            Log.e(TAG, "Failed to replace pending text with ACTION_SET_TEXT")
+            button?.text = "Input error"
+        }
         pendingNode = null
         pendingStart = -1
         pendingEnd = -1
