@@ -55,6 +55,9 @@ class DictationAccessibilityService : AccessibilityService() {
     private var active = false
     private var draining = false
     private var flow = DictationFlow()
+    private var pendingNode: AccessibilityNodeInfo? = null
+    private var pendingStart = -1
+    private var pendingEnd = -1
     private var backlog = AudioBacklog(BACKLOG_CAPACITY_BYTES)
     private val handler = Handler(Looper.getMainLooper())
     private val drainDeadline = Runnable { if (draining) completeFlow(flow.abort()) }
@@ -191,7 +194,18 @@ class DictationAccessibilityService : AccessibilityService() {
         actions.forEach { action ->
             when (action) {
                 is DictationAction.StartSession -> if (action.delayMillis == 0L) startSession(action) else handler.postDelayed({ if (active) startSession(action) }, action.delayMillis)
-                is DictationAction.Insert -> insertText(action.text)
+                is DictationAction.Insert -> if (action.replacePending) replacePendingText(action.text) else insertText(action.text)
+                is DictationAction.InsertPending -> {
+                    val node = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                    if (node != null) {
+                        node.refresh()
+                        pendingNode = node
+                        pendingStart = node.textSelectionStart
+                        pendingEnd = node.textSelectionEnd
+                    }
+                    insertText(action.text)
+                    if (pendingStart >= 0) pendingEnd = pendingStart + action.text.length
+                }
                 is DictationAction.FinishInput -> finishInput(action.id)
                 is DictationAction.AwaitSegment -> handler.postDelayed({ applyActions(flow.segmentTimeout(action.id)) }, action.delayMillis)
                 DictationAction.Complete -> completeFlow(emptyList())
@@ -225,7 +239,13 @@ class DictationAccessibilityService : AccessibilityService() {
     }
 
     private fun completeFlow(actions: List<DictationAction>) {
-        actions.forEach { if (it is DictationAction.Insert) insertText(it.text) }
+        actions.forEach {
+            when (it) {
+                is DictationAction.Insert -> if (it.replacePending) replacePendingText(it.text) else insertText(it.text)
+                is DictationAction.InsertPending -> insertText(it.text)
+                else -> Unit
+            }
+        }
         handler.removeCallbacksAndMessages(null)
         handler.removeCallbacks(drainDeadline)
         stopRecorder()
@@ -278,11 +298,12 @@ class DictationAccessibilityService : AccessibilityService() {
     internal fun insertIntoNode(node: AccessibilityNodeInfo, inserted: String): InsertionMethod {
         node.refresh()
         val existing = if (node.isShowingHintText) "" else node.text?.toString() ?: ""
-        val result = TextInsertion.insertAtSelection(existing, existing.length, existing.length, inserted)
+        val selectionStart = node.textSelectionStart
+        val selectionEnd = node.textSelectionEnd
+        val result = if (selectionStart < 0 && selectionEnd < 0) TextInsertion.insertAtSelection(existing, existing.length, existing.length, inserted) else TextInsertion.insertAtSelection(existing, selectionStart, selectionEnd, inserted)
         val setTextSucceeded = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, result.text) })
         var pasteSucceeded: Boolean? = null
         if (!setTextSucceeded) {
-            moveSelection(node, existing.length)
             val clip = ClipData.newPlainText("dictation", inserted)
             clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
             getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
@@ -292,6 +313,18 @@ class DictationAccessibilityService : AccessibilityService() {
             moveSelection(node, result.selection)
         }
         return InsertionMethodPlanner.plan(true, setTextSucceeded, pasteSucceeded)
+    }
+
+    private fun replacePendingText(inserted: String) {
+        val node = pendingNode ?: run { insertText(inserted); return }
+        node.refresh()
+        val existing = if (node.isShowingHintText) "" else node.text?.toString() ?: ""
+        val result = TextInsertion.insertAtSelection(existing, pendingStart, pendingEnd, inserted)
+        val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, result.text) }
+        if (node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) moveSelection(node, result.selection)
+        pendingNode = null
+        pendingStart = -1
+        pendingEnd = -1
     }
 
     private fun moveSelection(node: AccessibilityNodeInfo, position: Int) {
@@ -339,7 +372,7 @@ class DictationAccessibilityService : AccessibilityService() {
         private const val WRAP_CONTENT = -2
         private const val BACKLOG_CAPACITY_BYTES = 1_920_000
         private const val RECORDING_THREAD_JOIN_MILLIS = 2000L
-        private const val DRAIN_DEADLINE_MILLIS = 10_000L
+        private const val DRAIN_DEADLINE_MILLIS = 2_000L
         private const val START_PROBLEM_LABEL_MILLIS = 4000L
         var speechSessions: SpeechSessions = AndroidSpeechSessions
     }
