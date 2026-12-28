@@ -160,11 +160,11 @@ class DictationAccessibilityService : AccessibilityService() {
     }
 
     private fun startSession(action: DictationAction.StartSession) {
-        if (!active || checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            if (active) {
-                abortDictation()
-                showStartProblem(DictationStart.MICROPHONE_NOT_ALLOWED)
-            }
+        if (!active) return
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            Log.e(TAG, "Microphone permission is not granted")
+            abortDictation()
+            showStartProblem(DictationStart.MICROPHONE_NOT_ALLOWED)
             return
         }
         try {
@@ -234,7 +234,7 @@ class DictationAccessibilityService : AccessibilityService() {
         sessionPipe = null
         sessionInput = null
         val actions = if (errorCode == null) flow.result(id, text, backlog.size) else flow.error(id, errorCode, backlog.size)
-        if (errorCode != null) { button?.text = "Error"; Toast.makeText(this, "Recognition error: $errorCode", Toast.LENGTH_SHORT).show() }
+        if (errorCode != null) button?.text = "Error"
         applyActions(actions)
     }
 
@@ -246,10 +246,9 @@ class DictationAccessibilityService : AccessibilityService() {
             }
         }
         handler.removeCallbacksAndMessages(null)
-        handler.removeCallbacks(drainDeadline)
         pendingSegmentWait = null
         stopRecorder()
-        sessionFeeder?.stopAndReclaim(RECORDING_THREAD_JOIN_MILLIS)
+        sessionFeeder?.let { if (!it.stopAndReclaim(RECORDING_THREAD_JOIN_MILLIS)) Log.e(TAG, "Session feeder did not end in time") }
         sessionInput?.close()
         sessionPipe?.close()
         sessionFeeder = null
@@ -290,9 +289,23 @@ class DictationAccessibilityService : AccessibilityService() {
     }
 
     private fun insertText(inserted: String): InsertionMethod {
-        if (!TextInsertionGuard.shouldInsert(inserted)) return InsertionMethod.FAILED
+        if (!TextInsertionGuard.shouldInsert(inserted)) {
+            Log.e(TAG, "dictation: insertion failed (SET_TEXT and PASTE both refused)")
+            button?.text = "Input error"
+            return InsertionMethod.FAILED
+        }
         val node = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-        return if (node == null) { Log.e(TAG, "dictation: no focused editable field; text not inserted"); button?.text = "Input error"; InsertionMethod.NO_FOCUSED_FIELD } else insertIntoNode(node, inserted)
+        if (node == null) {
+            Log.e(TAG, "dictation: no focused editable field; text not inserted")
+            button?.text = "Input error"
+            return InsertionMethod.NO_FOCUSED_FIELD
+        }
+        return insertIntoNode(node, inserted).also { insertionMethod ->
+            if (insertionMethod == InsertionMethod.FAILED) {
+                Log.e(TAG, "dictation: insertion failed (SET_TEXT and PASTE both refused)")
+                button?.text = "Input error"
+            }
+        }
     }
 
     private fun insertAction(inserted: String) {
@@ -304,6 +317,10 @@ class DictationAccessibilityService : AccessibilityService() {
             val selectionEnd = if (node.textSelectionEnd < 0) selectionStart else node.textSelectionEnd
             pendingStart = minOf(selectionStart, selectionEnd)
             pendingEnd = maxOf(selectionStart, selectionEnd)
+        } else {
+            pendingNode = null
+            pendingStart = -1
+            pendingEnd = -1
         }
         insertText(inserted)
         if (node != null) pendingEnd = pendingStart + inserted.length
@@ -336,6 +353,7 @@ class DictationAccessibilityService : AccessibilityService() {
         val result = TextInsertion.insertAtSelection(existing, pendingStart, pendingEnd, inserted)
         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, result.text) }
         if (node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) moveSelection(node, result.selection)
+        else Log.e(TAG, "Failed to replace pending text with ACTION_SET_TEXT")
         pendingNode = null
         pendingStart = -1
         pendingEnd = -1

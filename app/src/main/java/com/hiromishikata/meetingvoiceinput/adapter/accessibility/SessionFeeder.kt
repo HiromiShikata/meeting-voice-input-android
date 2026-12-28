@@ -1,5 +1,6 @@
 package com.hiromishikata.meetingvoiceinput.adapter.accessibility
 
+import android.util.Log
 import com.hiromishikata.meetingvoiceinput.domain.AudioBacklog
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -39,7 +40,8 @@ class SessionFeeder(
                     }
                     closeSink()
                 }
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                Log.e("DictationService", "Session feeder failed", error)
                 if (pending.isNotEmpty()) backlog.returnToFront(pending)
                 if (finishRequested) closeSink()
             }
