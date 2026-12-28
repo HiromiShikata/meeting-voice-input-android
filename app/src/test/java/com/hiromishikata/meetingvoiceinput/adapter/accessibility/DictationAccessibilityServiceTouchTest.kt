@@ -7,6 +7,7 @@ import android.media.AudioRecord
 import android.os.Looper
 import android.speech.RecognitionListener
 import android.view.MotionEvent
+import android.view.Gravity
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.TextView
@@ -87,6 +88,23 @@ class DictationAccessibilityServiceTouchTest {
 
         assertNotEquals(initial, buttonLocation(button))
         assertEquals("🎙", button.text.toString())
+    }
+
+    @Test
+    fun draggingLeftAndDownMovesTheEndAnchoredButtonByTheFingerDisplacement() {
+        val button = button()
+        val initial = buttonLocation(button)
+        val params = button.layoutParams as WindowManager.LayoutParams
+        val distance = ViewConfiguration.get(service).scaledTouchSlop + 20
+
+        assertEquals(Gravity.CENTER_VERTICAL or Gravity.END, params.gravity)
+
+        dispatch(button, MotionEvent.ACTION_DOWN, 100f, 100f)
+        dispatch(button, MotionEvent.ACTION_MOVE, 100f - distance, 100f + distance)
+        dispatch(button, MotionEvent.ACTION_UP, 100f - distance, 100f + distance)
+
+        assertEquals(initial.first + distance, params.x)
+        assertEquals(initial.second + distance, params.y)
     }
 
     private fun button(): TextView = DictationAccessibilityService::class.java.getDeclaredField("button")
