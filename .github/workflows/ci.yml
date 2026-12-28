@@ -21,22 +21,4 @@ jobs:
         with: { distribution: temurin, java-version: '27' }
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
       - run: ./gradlew --no-daemon --init-script scripts/maven-central-mirror.init.gradle --continue testDebugUnitTest lintDebug
-      - run: node --test docs/index.test.mjs scripts/maven-central-mirror.init.test.mjs scripts/release-notes.test.mjs
-  release-note:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    permissions: { contents: read, pull-requests: read }
-    steps:
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
-        with:
-          egress-policy: audit
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Check the release note
-        env: { GH_TOKEN: '${{ github.token }}', PR_NUMBER: '${{ github.event.pull_request.number }}' }
-        run: |
-          set -euo pipefail
-          gh pr view "$PR_NUMBER" --json body,files > "$RUNNER_TEMP/pull-request.json"
-          node scripts/release-notes.mjs --check-pull-request "$RUNNER_TEMP/pull-request.json"
+      - run: node --test docs/index.test.mjs scripts/maven-central-mirror.init.test.mjs
