@@ -99,4 +99,54 @@ class DictationFlowTest {
 
         assertEquals(listOf(DictationAction.Insert("final"), DictationAction.Complete), flow.result(1, "final", 0))
     }
+
+    @Test
+    fun commitsAnUtteranceWhenTheNextUtteranceBegins() {
+        val flow = DictationFlow()
+        flow.start()
+        flow.partial(1, "first")
+
+        assertEquals(listOf(DictationAction.AwaitSegment(1, 2000)), flow.endOfSpeech(1))
+        assertEquals(listOf(DictationAction.Insert("first")), flow.beginningOfSpeech(1))
+        flow.partial(1, "second")
+
+        assertEquals(listOf(DictationAction.AwaitSegment(1, 2000)), flow.endOfSpeech(1))
+        assertEquals(listOf(DictationAction.Insert("second")), flow.segmentTimeout(1))
+    }
+
+    @Test
+    fun segmentAndFinalResultDoNotInsertACommittedUtteranceTwice() {
+        val flow = DictationFlow()
+        flow.start()
+        flow.partial(1, "first")
+        flow.endOfSpeech(1)
+        assertEquals(listOf(DictationAction.Insert("first")), flow.beginningOfSpeech(1))
+
+        assertTrue(flow.segment(1, "first").isEmpty())
+        assertTrue(flow.result(1, "first", 0).isNotEmpty())
+        assertTrue(flow.result(1, "first", 0).isEmpty())
+    }
+
+    @Test
+    fun ignoresSegmentTimeoutAfterARealSegment() {
+        val flow = DictationFlow()
+        flow.start()
+        flow.partial(1, "partial")
+        flow.endOfSpeech(1)
+
+        assertEquals(listOf(DictationAction.Insert("segment")), flow.segment(1, "segment"))
+        assertTrue(flow.segmentTimeout(1).isEmpty())
+        assertTrue(flow.beginningOfSpeech(1).isEmpty())
+    }
+
+    @Test
+    fun staleUtteranceCallbacksCannotCommitText() {
+        val flow = DictationFlow()
+        flow.start()
+        flow.partial(1, "stale")
+
+        assertTrue(flow.endOfSpeech(99).isEmpty())
+        assertTrue(flow.beginningOfSpeech(99).isEmpty())
+        assertTrue(flow.segmentTimeout(99).isEmpty())
+    }
 }
