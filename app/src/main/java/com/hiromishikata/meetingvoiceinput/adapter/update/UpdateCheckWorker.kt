@@ -24,8 +24,6 @@ import com.hiromishikata.meetingvoiceinput.domain.UpdateCheckAction
 import com.hiromishikata.meetingvoiceinput.domain.UpdateCheckPlanner
 import com.hiromishikata.meetingvoiceinput.domain.ImmediateUpdateRetry
 import com.hiromishikata.meetingvoiceinput.domain.ImmediateUpdateRetryPlanner
-import com.hiromishikata.meetingvoiceinput.domain.InstallPermissionAction
-import com.hiromishikata.meetingvoiceinput.domain.InstallPermissionPlanner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -84,16 +82,13 @@ class UpdateCheckWorker(context: Context, parameters: WorkerParameters) : Corout
                 }
                 UpdateCheckAction.DOWNLOAD_AND_NOTIFY -> {
                     val apk = downloadApk(newer.first().release, token)
-                    when (InstallPermissionPlanner.plan(applicationContext.packageManager.canRequestPackageInstalls())) {
-                        InstallPermissionAction.INSTALL_NOW -> {
-                            notifyUpdate(newer.map { it.release }, apk)
-                            recordUpdateCheck("Downloaded ${newer.first().release.tagName}; update notification posted.")
-                        }
-                        InstallPermissionAction.REQUEST_UNKNOWN_SOURCES_PERMISSION -> {
-                            Log.w("UpdateCheckWorker", "Installs from this app are not allowed; update notification was not posted")
-                            recordUpdateCheck("Downloaded. Allow installs from this app to install it.")
-                        }
+                    notifyUpdate(newer.map { it.release }, apk)
+                    val installPermissionMessage = if (applicationContext.packageManager.canRequestPackageInstalls()) {
+                        ""
+                    } else {
+                        " Allow installs from this app to install it."
                     }
+                    recordUpdateCheck("Downloaded ${newer.first().release.tagName}; update notification posted.$installPermissionMessage")
                 }
                 UpdateCheckAction.DOWNLOAD_ONLY_NOTIFICATION_DENIED -> {
                     downloadApk(newer.first().release, token)
@@ -127,7 +122,6 @@ class UpdateCheckWorker(context: Context, parameters: WorkerParameters) : Corout
     }
 
     companion object {
-        /** Tests replace this to read a local server instead of the GitHub releases API. */
         var releasesUrlProvider: () -> String = { ReleaseAssetSelector.releasesUrl("HiromiShikata", "meeting-voice-input-android") }
     }
 
