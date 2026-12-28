@@ -21,7 +21,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowToast
 
 @RunWith(RobolectricTestRunner::class)
-@Config(shadows = [RecordingFailureAudioRecordShadow::class])
+@Config(shadows = [AccessibilityServiceShadow::class, RecordingFailureAudioRecordShadow::class])
 class DictationAccessibilityServiceRecordingFailureTest {
     private val originalSpeechSessions = DictationAccessibilityService.speechSessions
     private lateinit var service: DictationAccessibilityService
@@ -101,7 +101,7 @@ class DictationAccessibilityServiceRecordingFailureTest {
     }
 }
 
-@org.robolectric.annotation.Implements(AudioRecord::class)
+@org.robolectric.annotation.Implements(AudioRecord::class, looseSignatures = true)
 class RecordingFailureAudioRecordShadow {
     enum class FailureMode { START_RECORDING, CREATE_AUDIO_RECORD, READ_FAILURE }
 
@@ -123,6 +123,15 @@ class RecordingFailureAudioRecordShadow {
     }
 
     @org.robolectric.annotation.Implementation
+    fun native_setup(vararg arguments: Any?): Int = 0
+
+    @org.robolectric.annotation.Implementation
     fun native_read_in_byte_array(audioData: ByteArray, offsetInBytes: Int, sizeInBytes: Int, blocking: Boolean): Int =
         if (current == FailureMode.READ_FAILURE) -1 else 0
+
+    @org.robolectric.annotation.Implementation
+    fun native_stop() = Unit
+
+    @org.robolectric.annotation.Implementation
+    fun native_release() = Unit
 }

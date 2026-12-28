@@ -8,6 +8,7 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.view.MotionEvent
 import android.view.ViewConfiguration
+import android.view.WindowManager
 import android.widget.TextView
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -21,7 +22,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(shadows = [TouchAudioRecordShadow::class])
+@Config(shadows = [AccessibilityServiceShadow::class, TouchAudioRecordShadow::class])
 class DictationAccessibilityServiceTouchTest {
     private val originalSpeechSessions = DictationAccessibilityService.speechSessions
     private lateinit var service: DictationAccessibilityService
@@ -93,9 +94,8 @@ class DictationAccessibilityServiceTouchTest {
         .get(service) as TextView
 
     private fun buttonLocation(button: TextView): Pair<Int, Int> {
-        val location = IntArray(2)
-        button.getLocationOnScreen(location)
-        return location[0] to location[1]
+        val params = button.layoutParams as WindowManager.LayoutParams
+        return params.x to params.y
     }
 
     private fun dispatch(button: TextView, action: Int, rawX: Float, rawY: Float) {
@@ -108,7 +108,7 @@ class DictationAccessibilityServiceTouchTest {
     }
 }
 
-@org.robolectric.annotation.Implements(AudioRecord::class)
+@org.robolectric.annotation.Implements(AudioRecord::class, looseSignatures = true)
 class TouchAudioRecordShadow {
     companion object {
         @JvmStatic
@@ -120,5 +120,14 @@ class TouchAudioRecordShadow {
     fun native_start(event: Int, syncEvent: Int): Int = 0
 
     @org.robolectric.annotation.Implementation
+    fun native_setup(vararg arguments: Any?): Int = 0
+
+    @org.robolectric.annotation.Implementation
     fun native_read_in_byte_array(audioData: ByteArray, offsetInBytes: Int, sizeInBytes: Int, blocking: Boolean): Int = 0
+
+    @org.robolectric.annotation.Implementation
+    fun native_stop() = Unit
+
+    @org.robolectric.annotation.Implementation
+    fun native_release() = Unit
 }
