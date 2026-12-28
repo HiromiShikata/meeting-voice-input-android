@@ -12,7 +12,7 @@ on:
       - 'settings.gradle.kts'
       - 'gradle.properties'
       - '.github/workflows/release.yml'
-permissions: { contents: write }
+permissions: { contents: write, pull-requests: read }
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -40,6 +40,9 @@ jobs:
           apk="meeting-voice-input-${VERSION_CODE}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$apk"
           cp "$apk" meeting-voice-input.apk
-          gh release create "v${VERSION_CODE}" "$apk" meeting-voice-input.apk --title "v${VERSION_CODE}" --generate-notes
+          previous=$(gh release list --exclude-drafts --limit 1 --json publishedAt --jq '.[0].publishedAt')
+          gh pr list --state merged --base main --limit 100 --json number,body,mergedAt > "$RUNNER_TEMP/merged-pull-requests.json"
+          node scripts/release-notes.mjs "$previous" "$RUNNER_TEMP/merged-pull-requests.json" > "$RUNNER_TEMP/release-notes.md"
+          gh release create "v${VERSION_CODE}" "$apk" meeting-voice-input.apk --title "v${VERSION_CODE}" --notes-file "$RUNNER_TEMP/release-notes.md"
       - if: always()
         run: rm -f "$RUNNER_TEMP/release.jks"

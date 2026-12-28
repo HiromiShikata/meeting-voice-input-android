@@ -21,4 +21,4 @@ jobs:
         with: { distribution: temurin, java-version: '27' }
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
       - run: ./gradlew --no-daemon --init-script scripts/maven-central-mirror.init.gradle --continue testDebugUnitTest lintDebug
-      - run: node --test docs/index.test.mjs scripts/maven-central-mirror.init.test.mjs
+      - run: node --test docs/index.test.mjs scripts/maven-central-mirror.init.test.mjs scripts/release-notes.test.mjs

@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import test from 'node:test';
+import { buildReleaseNotes, releaseNoteItems } from './release-notes.mjs';
+
+const execFileAsync = promisify(execFile);
+const scriptPath = new URL('./release-notes.mjs', import.meta.url).pathname;
+
+test('releaseNoteItems reads only the bullets of the Release note section', () => {
+  const cases = [
+    {
+      body: '## Summary\n- not a note\n\n## Release note\n- first change\n- second change\n\n## Test\n- not a note\n',
+      expected: ['first change', 'second change'],
+    },
+    { body: '## Release note\n- last section change', expected: ['last section change'] },
+    { body: '## Summary\n- only a summary\n', expected: [] },
+    { body: '## Release note\nno bullet here\n', expected: [] },
+    { body: null, expected: [] },
+  ];
+  cases.forEach(({ body, expected }) => assert.deepEqual(releaseNoteItems(body), expected));
+});
+
+test('buildReleaseNotes lists the notes of pull requests merged after the previous release, oldest first', () => {
+  const previous = '2026-12-27T21:29:46Z';
+  const pullRequests = [
+    { number: 15, mergedAt: '2026-12-27T20:00:00Z', body: '## Release note\n- before the previous release' },
+    { number: 17, mergedAt: '2026-12-28T09:00:00Z', body: '## Release note\n- newer change' },
+    { number: 16, mergedAt: '2026-12-28T08:00:00Z', body: '## Release note\n- older change\n- second item' },
+  ];
+  assert.equal(buildReleaseNotes(previous, pullRequests), '- older change\n- second item\n- newer change\n');
+});
+
+test('buildReleaseNotes rejects a merged pull request without a release note', () => {
+  const pullRequests = [{ number: 18, mergedAt: '2026-12-28T10:00:00Z', body: '## Summary\n- no note' }];
+  assert.throws(() => buildReleaseNotes('2026-12-27T21:29:46Z', pullRequests), /pull request #18 has no "## Release note" bullets/);
+});
+
+test('buildReleaseNotes rejects an invalid previous release date and an empty result', () => {
+  assert.throws(() => buildReleaseNotes('not a date', []), /invalid previous release date/);
+  assert.throws(() => buildReleaseNotes('2026-12-27T21:29:46Z', []), /no pull request merged since the previous release/);
+});
+
+test('the command prints the release body from a merged pull request file', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'release-notes-test-'));
+  const inputPath = join(directory, 'merged.json');
+  await writeFile(
+    inputPath,
+    JSON.stringify([{ number: 16, mergedAt: '2026-12-28T08:00:00Z', body: '## Release note\n- a user-facing change' }]),
+  );
+  const { stdout } = await execFileAsync(process.execPath, [scriptPath, '2026-12-27T21:29:46Z', inputPath]);
+  assert.equal(stdout, '- a user-facing change\n');
+});
