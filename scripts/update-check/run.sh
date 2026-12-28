@@ -202,7 +202,8 @@ scenario_fresh() {
   if wait_for contains "Accessibility service: Enabled" 20; then note "GUIDANCE RESULT: Accessibility service: Enabled"; else fail "service is not Enabled"; fi
   shot walk-final-light
   adb shell cmd uimode night yes
-  launch
+  adb shell am start -W -n "$PKG/.MainActivity" >>"$LOG" 2>&1
+  if wait_for contains "Accessibility service: Enabled" 20; then note "DARK RESULT: Accessibility service: Enabled"; else fail "service is not Enabled in dark theme"; fi
   shot walk-final-dark
   adb shell cmd uimode night no
 }

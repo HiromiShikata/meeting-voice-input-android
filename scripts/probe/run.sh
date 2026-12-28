@@ -13,10 +13,13 @@ for line in sys.stdin.buffer:
 tap_button() {
   frame=$(adb shell dumpsys window windows | tr -d '\r' | python3 "$HERE/../emulator/overlay_frame.py" "$PKG")
   read -r X1 Y1 X2 Y2 <<< "$frame"
-  adb shell input tap $(((X1 + X2) / 2)) $(((Y1 + Y2) / 2))
+  TAP_X=$(((X1 + X2) / 2))
+  TAP_Y=$(((Y1 + Y2) / 2))
+  adb shell input tap "$TAP_X" "$TAP_Y"
 }
+if [ "$2" = stop ]; then APK="$1-stop.apk"; EXPECT=stop; else APK="$1.apk"; EXPECT=sentence; fi
 adb wait-for-device
-adb install -r "$1.apk" >/dev/null
+adb install -r "$APK" >/dev/null
 adb install -r fake-meeting-debug.apk >/dev/null
 adb shell pm grant "$PKG" android.permission.RECORD_AUDIO
 adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS
@@ -34,9 +37,9 @@ seconds=$(($(stat -c %s "$PWD/speech/speech.pcm") / 32000))
 field() {
   adb shell uiautomator dump /sdcard/w.xml >/dev/null 2>&1
   adb pull /sdcard/w.xml "$XML" >/dev/null 2>&1
-  python3 "$HERE/field.py" "$XML" "$PWD/speech/sentence.b64"
+  python3 "$HERE/field.py" "$XML" "$PWD/speech/$EXPECT.b64"
 }
-if [ "$2" = stop ]; then runs="stop1"; else runs="full1 full2 full3"; fi
+if [ "$2" = stop ]; then runs="stop1 stop2 stop3"; else runs="full1 full2 full3"; fi
 for run in $runs; do
   echo "=== apk $1 run $run"
   adb shell settings delete secure enabled_accessibility_services >/dev/null
@@ -52,8 +55,8 @@ for run in $runs; do
   sleep 6
   tap_button
   started=$SECONDS
-  if [ "$run" = stop1 ]; then
-    sleep 5
+  if [ "$2" = stop ]; then
+    timeout 40 adb shell "logcat -s ProbeMic:I -e 'PROBE audio played' -m 1 >/dev/null; input tap $TAP_X $TAP_Y" || echo "AUDIO END NOT LOGGED"
   else
     until grep -q 'PROBE audio played' "$RAW"; do
       [ $((SECONDS - started)) -ge $((seconds + 15)) ] && { echo "AUDIO END NOT LOGGED"; break; }
@@ -62,7 +65,7 @@ for run in $runs; do
     sleep 5
   fi
   echo "speaking phase seconds=$((SECONDS - started))"
-  tap_button
+  [ "$2" = stop ] || tap_button
   stopped=$SECONDS
   last=""
   same=0
@@ -79,6 +82,19 @@ for run in $runs; do
   field
   echo "recognition errors=$(grep -c 'Recognition error' "$RAW")"
   kill "$logger"
+  python3 -I - "$RAW" <<'PY'
+import datetime, sys
+at = {}
+for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
+    for key in ("PROBE audio played", "PROBE stop tapped"):
+        if key in line:
+            at.setdefault(key, datetime.datetime.strptime(line[:18], "%m-%d %H:%M:%S.%f"))
+if len(at) == 2:
+    delta = at["PROBE stop tapped"] - at["PROBE audio played"]
+    print("STOP DELAY ms=%d" % (delta.total_seconds() * 1000))
+else:
+    print("STOP DELAY unknown", sorted(at))
+PY
   escape < "$RAW" > "$OUT/logcat-$run.txt"
 done
 rm -f "$RAW" "$XML"

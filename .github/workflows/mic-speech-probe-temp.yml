@@ -67,6 +67,9 @@ jobs:
           python3 scripts/probe/patch_mic.py "$RUNNER_TEMP/src" speech/speech.pcm
           (cd "$RUNNER_TEMP/src" && build :app:assembleDebug)
           cp "$RUNNER_TEMP/src/app/build/outputs/apk/debug/app-debug.apk" "${{ matrix.build.name }}.apk"
+          cp speech/stop.pcm "$RUNNER_TEMP/src/app/src/main/assets/probe.pcm"
+          (cd "$RUNNER_TEMP/src" && build :app:assembleDebug)
+          cp "$RUNNER_TEMP/src/app/build/outputs/apk/debug/app-debug.apk" "${{ matrix.build.name }}-stop.apk"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: inputs-${{ matrix.build.name }}
@@ -74,6 +77,8 @@ jobs:
           overwrite: true
           path: |
             ${{ matrix.build.name }}.apk
+            ${{ matrix.build.name }}-stop.apk
+            speech/stop.b64
             fake-meeting-debug.apk
             source-commit.txt
             speech/sentence.b64
