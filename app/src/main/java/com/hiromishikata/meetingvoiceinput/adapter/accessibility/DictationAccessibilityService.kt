@@ -61,6 +61,7 @@ class DictationAccessibilityService : AccessibilityService() {
     private var backlog = AudioBacklog(BACKLOG_CAPACITY_BYTES)
     private val handler = Handler(Looper.getMainLooper())
     private val drainDeadline = Runnable { if (draining) completeFlow(flow.abort()) }
+    private var pendingSegmentWait: Runnable? = null
     private var downX = 0f
     private var downY = 0f
     private var dragging = false
@@ -196,18 +197,28 @@ class DictationAccessibilityService : AccessibilityService() {
                 is DictationAction.StartSession -> if (action.delayMillis == 0L) startSession(action) else handler.postDelayed({ if (active) startSession(action) }, action.delayMillis)
                 is DictationAction.Insert -> if (action.replacePending) replacePendingText(action.text) else insertAction(action.text)
                 is DictationAction.FinishInput -> finishInput(action.id)
-                is DictationAction.AwaitSegment -> handler.postDelayed({ applyActions(flow.segmentTimeout(action.id)) }, action.delayMillis)
+                is DictationAction.AwaitSegment -> {
+                    pendingSegmentWait?.let(handler::removeCallbacks)
+                    lateinit var wait: Runnable
+                    wait = Runnable {
+                        if (pendingSegmentWait === wait) pendingSegmentWait = null
+                        applyActions(flow.segmentTimeout(action.id))
+                    }
+                    pendingSegmentWait = wait
+                    handler.postDelayed(wait, action.delayMillis)
+                }
                 DictationAction.Complete -> completeFlow(emptyList())
             }
         }
     }
 
     private fun finishInput(id: Int) {
-        draining = true
+        if (!draining) {
+            draining = true
+            handler.postDelayed(drainDeadline, DRAIN_DEADLINE_MILLIS)
+        }
         button?.text = "🎙"
         stopRecorder()
-        handler.removeCallbacks(drainDeadline)
-        handler.postDelayed(drainDeadline, DRAIN_DEADLINE_MILLIS)
         if (id == currentSessionId) sessionFeeder?.let { feeder -> Thread { feeder.finishInput() }.start() }
     }
 
@@ -236,6 +247,7 @@ class DictationAccessibilityService : AccessibilityService() {
         }
         handler.removeCallbacksAndMessages(null)
         handler.removeCallbacks(drainDeadline)
+        pendingSegmentWait = null
         stopRecorder()
         sessionFeeder?.stopAndReclaim(RECORDING_THREAD_JOIN_MILLIS)
         sessionInput?.close()
@@ -288,8 +300,10 @@ class DictationAccessibilityService : AccessibilityService() {
         if (node != null) {
             node.refresh()
             pendingNode = node
-            pendingStart = if (node.textSelectionStart < 0) (node.text?.length ?: 0) else node.textSelectionStart
-            pendingEnd = if (node.textSelectionEnd < 0) pendingStart else node.textSelectionEnd
+            val selectionStart = if (node.textSelectionStart < 0) (node.text?.length ?: 0) else node.textSelectionStart
+            val selectionEnd = if (node.textSelectionEnd < 0) selectionStart else node.textSelectionEnd
+            pendingStart = minOf(selectionStart, selectionEnd)
+            pendingEnd = maxOf(selectionStart, selectionEnd)
         }
         insertText(inserted)
         if (node != null) pendingEnd = pendingStart + inserted.length
