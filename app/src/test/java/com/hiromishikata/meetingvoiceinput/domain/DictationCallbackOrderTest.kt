@@ -79,6 +79,7 @@ class DictationCallbackOrderTest {
             Row("fallback-timeout-null-result", listOf(Callback.Partial("a"), Callback.EndOfSpeech, Callback.SegmentTimeout, Callback.Result(null)), "a", 1, 1),
             Row("identical-fallback-results", listOf(Callback.Result("y"), Callback.Result("y")), "yy", 2, 2),
             Row("identical-fallback-results-with-partials", listOf(Callback.Partial("y"), Callback.EndOfSpeech, Callback.Result("y"), Callback.Partial("y"), Callback.EndOfSpeech, Callback.Result("y")), "yy", 2, 2),
+            Row("same-partial-and-result-across-sessions", listOf(Callback.Partial("y"), Callback.Result("y"), Callback.Partial("y"), Callback.Result("y")), "yy", 2, 2),
             Row("empty-fallback-result", listOf(Callback.Result("")), "", 0, 1),
             Row("stop-final-result", listOf(Callback.Partial("a"), Callback.Stop, Callback.Result("A")), "A", 1, 0),
             Row("stop-abort", listOf(Callback.Partial("a"), Callback.Stop, Callback.Abort), "a", 1, 0),

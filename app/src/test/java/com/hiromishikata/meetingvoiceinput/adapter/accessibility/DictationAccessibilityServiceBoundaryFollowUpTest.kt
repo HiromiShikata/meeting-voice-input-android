@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.SpeechRecognizer
+import android.util.Log
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -18,6 +19,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowToast
+import org.robolectric.shadows.ShadowLog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(shadows = [AccessibilityServiceShadow::class, StableAudioRecordShadow::class])
@@ -79,11 +81,13 @@ class DictationAccessibilityServiceBoundaryFollowUpTest {
         invoke("startDictation")
         shadowOf(service.application).denyPermissions(Manifest.permission.RECORD_AUDIO)
         listeners[0].onError(SpeechRecognizer.ERROR_RECOGNIZER_BUSY)
+        ShadowLog.clear()
 
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(301))
 
         assertEquals("Microphone not allowed. Allow it in Meeting Voice Input.", ShadowToast.getTextOfLatestToast())
         assertEquals(1, startCalls)
+        assertTrue(ShadowLog.getLogsForTag("DictationService").any { it.type == Log.ERROR })
     }
 
     @Test
@@ -109,6 +113,19 @@ class DictationAccessibilityServiceBoundaryFollowUpTest {
 
         assertEquals(1, startCalls)
         assertTrue(listeners.size == 1)
+    }
+
+    @Test
+    fun recognitionErrorShowsTheErrorButtonWithoutShowingAToast() {
+        ShadowToast.reset()
+        invoke("startDictation")
+        listeners[0].onError(SpeechRecognizer.ERROR_NO_MATCH)
+
+        val button = DictationAccessibilityService::class.java.getDeclaredField("button")
+            .apply { isAccessible = true }
+            .get(service) as android.widget.TextView
+        assertEquals("Error", button.text.toString())
+        assertEquals(null, ShadowToast.getTextOfLatestToast())
     }
 
     private fun invoke(name: String) {

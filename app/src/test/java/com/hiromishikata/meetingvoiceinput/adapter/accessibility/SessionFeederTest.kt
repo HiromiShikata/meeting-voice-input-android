@@ -1,15 +1,22 @@
 package com.hiromishikata.meetingvoiceinput.adapter.accessibility
 
 import com.hiromishikata.meetingvoiceinput.domain.AudioBacklog
+import android.util.Log
 import java.io.ByteArrayOutputStream
 import java.io.PipedInputStream
 import java.io.PipedOutputStream
+import java.io.OutputStream
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.shadows.ShadowLog
 
+@RunWith(RobolectricTestRunner::class)
 class SessionFeederTest {
     @Test
     fun finishInputWritesAllBacklogBytesBeforeClosingTheSink() {
@@ -72,5 +79,25 @@ class SessionFeederTest {
         } finally {
             Thread.setDefaultUncaughtExceptionHandler(originalHandler)
         }
+    }
+
+    @Test
+    fun sinkFailureLogsTheExceptionAndReturnsBytesToTheFrontOfTheBacklog() {
+        ShadowLog.clear()
+        val backlog = AudioBacklog(32)
+        backlog.append(byteArrayOf(7, 8, 9), 0, 3)
+        val failure = IllegalStateException("sink failed")
+        val feeder = SessionFeeder(backlog, object : OutputStream() {
+            override fun write(value: Int) = throw failure
+            override fun write(data: ByteArray, offset: Int, count: Int) = throw failure
+        }, PipedInputStream()) {}
+
+        feeder.start()
+        feeder.finishInput()
+
+        val log = ShadowLog.getLogsForTag("DictationService").single { it.msg == "Session feeder failed" }
+        assertEquals(Log.ERROR, log.type)
+        assertSame(failure, log.throwable)
+        assertEquals(listOf<Byte>(7, 8, 9), backlog.take(32).toList())
     }
 }
