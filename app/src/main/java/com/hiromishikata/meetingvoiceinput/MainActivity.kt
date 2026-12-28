@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
@@ -27,6 +28,8 @@ import com.hiromishikata.meetingvoiceinput.adapter.update.UpdateInstallIntents
 import com.hiromishikata.meetingvoiceinput.adapter.update.UpdateScheduler
 import com.hiromishikata.meetingvoiceinput.domain.DailyUpdateSchedule
 import com.hiromishikata.meetingvoiceinput.domain.MainContentPaddingCalculator
+import com.hiromishikata.meetingvoiceinput.domain.UpdateCheckFeedbackPlanner
+import com.hiromishikata.meetingvoiceinput.domain.UpdateCheckWorkState
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
@@ -84,10 +87,10 @@ class MainActivity : AppCompatActivity() {
         accessibilityGuide = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(textView(ACCESSIBILITY_STEPS))
+            addView(button("Open accessibility settings") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) })
             addView(button("Open app info") {
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
             })
-            addView(button("Open accessibility settings") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) })
         }
         content.addView(accessibilityGuide)
         content.addView(textView("Speech recognizer: ${if (SpeechRecognizer.isRecognitionAvailable(this)) "Available" else "Not available"}"))
@@ -184,11 +187,32 @@ class MainActivity : AppCompatActivity() {
         val liveData = WorkManager.getInstance(this).getWorkInfoByIdLiveData(id)
         observedUpdateCheck = liveData
         liveData.observe(this, Observer<WorkInfo?> { info ->
-            if (info?.state?.isFinished == true) {
-                updateCheckFeedback.text = "Update check finished: ${info.state.name.lowercase(Locale.US)}."
-                updateCheckStatus.text = updateCheckText()
+            if (info == null) return@Observer
+            updateCheckFeedback.post {
+                val plan = UpdateCheckFeedbackPlanner.plan(
+                    state = info.state.toUpdateCheckWorkState(),
+                    runAttemptCount = info.runAttemptCount,
+                    networkAvailable = hasNetworkWithInternetCapability(),
+                )
+                updateCheckFeedback.text = plan.text
+                if (plan.refreshStatus) updateCheckStatus.text = updateCheckText()
             }
         })
+    }
+
+    private fun hasNetworkWithInternetCapability(): Boolean {
+        val connectivityManager = getSystemService(ConnectivityManager::class.java)
+        val activeNetwork = connectivityManager.activeNetwork ?: return false
+        return connectivityManager.getNetworkCapabilities(activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    }
+
+    private fun WorkInfo.State.toUpdateCheckWorkState(): UpdateCheckWorkState = when {
+        this == WorkInfo.State.RUNNING -> UpdateCheckWorkState.RUNNING
+        this == WorkInfo.State.SUCCEEDED -> UpdateCheckWorkState.SUCCEEDED
+        this == WorkInfo.State.FAILED -> UpdateCheckWorkState.FAILED
+        this == WorkInfo.State.CANCELLED -> UpdateCheckWorkState.CANCELLED
+        this == WorkInfo.State.BLOCKED -> UpdateCheckWorkState.BLOCKED
+        else -> UpdateCheckWorkState.ENQUEUED
     }
 
     private fun updateCheckText(): String {
@@ -220,7 +244,8 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val ACCESSIBILITY_STEPS = "The accessibility service is off. Turn it on:\n" +
-            "1. Tap Open app info. If Android says Restricted setting for this app, tap the menu at the top right, choose Allow restricted settings, and confirm with your fingerprint or PIN.\n" +
-            "2. Tap Open accessibility settings, choose Meeting Voice Input under Downloaded apps, turn on Use Meeting Voice Input, and tap Allow."
+            "1. Tap Open accessibility settings and tap Meeting Voice Input under Downloaded apps. If App was denied access appears, tap Close. If it does not appear, turn on Use Meeting Voice Input, tap Allow, and you are done.\n" +
+            "2. Tap Open app info, tap the menu at the top right, choose Allow restricted settings, and confirm with your fingerprint or PIN.\n" +
+            "3. Tap Open accessibility settings, tap Meeting Voice Input, turn on Use Meeting Voice Input, and tap Allow."
     }
 }
