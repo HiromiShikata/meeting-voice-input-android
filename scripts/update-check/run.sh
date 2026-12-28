@@ -196,8 +196,11 @@ adb wait-for-device
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 note "latest release: $LATEST_TAG, sdk: $(adb shell getprop ro.build.version.sdk | tr -d '\r')"
-scenario_update
-scenario_fresh
+case "$1" in
+  update) scenario_update ;;
+  guidance) scenario_fresh ;;
+  *) fail "unknown scenario $1" ;;
+esac
 rm -f "$CUR"
 adb logcat -d -s UpdateCheckWorker InstallApkActivity > "$OUT/app-logcat.txt" 2>&1
 note "FAILS=$FAILS"

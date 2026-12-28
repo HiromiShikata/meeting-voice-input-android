@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+set -o pipefail
+export LC_ALL=C.UTF-8 PYTHONIOENCODING=utf-8
+PKG=com.hiromishikata.meetingvoiceinput
+FAKE=$PKG.fakemeeting
+SERVICE="$PKG/.adapter.accessibility.DictationAccessibilityService"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+OUT="$PWD/evidence/$1-$2"
+mkdir -p "$OUT"
+exec > >(python3 -u -c 'import sys
+for line in sys.stdin.buffer:
+    print(line.decode("utf-8","replace").rstrip("\n").encode("unicode_escape").decode(), flush=True)' | tee "$OUT/log.txt") 2>&1
+tap_button() {
+  frame=$(adb shell dumpsys window windows | tr -d '\r' | python3 "$HERE/../emulator/overlay_frame.py" "$PKG")
+  read -r X1 Y1 X2 Y2 <<< "$frame"
+  adb shell input tap $(((X1 + X2) / 2)) $(((Y1 + Y2) / 2))
+}
+adb wait-for-device
+adb install -r "$1.apk" >/dev/null
+adb install -r fake-meeting-debug.apk >/dev/null
+adb shell pm grant "$PKG" android.permission.RECORD_AUDIO
+adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS
+adb shell pm grant "$FAKE" android.permission.RECORD_AUDIO
+adb logcat -G 16M
+sleep 20
+escape() {
+  python3 -c 'import sys
+for line in sys.stdin.buffer:
+    print(line.decode("utf-8","replace").rstrip("\n").encode("unicode_escape").decode())'
+}
+RAW=$(mktemp)
+XML=$(mktemp)
+seconds=$(($(stat -c %s "$PWD/speech/speech.pcm") / 32000))
+field() {
+  adb shell uiautomator dump /sdcard/w.xml >/dev/null 2>&1
+  adb pull /sdcard/w.xml "$XML" >/dev/null 2>&1
+  python3 "$HERE/field.py" "$XML" "$PWD/speech/sentence.b64"
+}
+if [ "$2" = stop ]; then runs="stop1"; else runs="full1 full2 full3"; fi
+for run in $runs; do
+  echo "=== apk $1 run $run"
+  adb shell settings delete secure enabled_accessibility_services >/dev/null
+  adb shell am force-stop "$FAKE"
+  adb shell am force-stop "$PKG"
+  adb logcat -c
+  adb logcat -v time > "$RAW" &
+  logger=$!
+  adb shell am start -W -n "$FAKE/.FakeMeetingActivity" >/dev/null
+  sleep 2
+  adb shell settings put secure enabled_accessibility_services "$SERVICE"
+  adb shell settings put secure accessibility_enabled 1
+  sleep 6
+  tap_button
+  started=$SECONDS
+  if [ "$run" = stop1 ]; then
+    sleep 5
+  else
+    until grep -q 'PROBE audio played' "$RAW"; do
+      [ $((SECONDS - started)) -ge $((seconds + 15)) ] && { echo "AUDIO END NOT LOGGED"; break; }
+      sleep 1
+    done
+    sleep 5
+  fi
+  echo "speaking phase seconds=$((SECONDS - started))"
+  tap_button
+  stopped=$SECONDS
+  last=""
+  same=0
+  while [ $((SECONDS - stopped)) -lt 45 ]; do
+    now=$(field)
+    if [ "$now" = "$last" ]; then same=$((same + 1)); else same=0; fi
+    last="$now"
+    if grep -q 'PROBE stop total' "$RAW" && [ "$same" -ge 2 ]; then break; fi
+    [ "$same" -ge 5 ] && break
+    sleep 2
+  done
+  echo "after stop seconds=$((SECONDS - stopped)) unchanged_polls=$same stop_total=$(grep -c 'PROBE stop total' "$RAW")"
+  sleep 2
+  field
+  echo "recognition errors=$(grep -c 'Recognition error' "$RAW")"
+  kill "$logger"
+  escape < "$RAW" > "$OUT/logcat-$run.txt"
+done
+rm -f "$RAW" "$XML"
+exit 0

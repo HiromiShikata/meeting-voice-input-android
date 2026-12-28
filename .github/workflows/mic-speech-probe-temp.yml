@@ -1,0 +1,126 @@
+name: Microphone speech probe (temporary branch only)
+on:
+  pull_request:
+    paths: [scripts/probe/**, .github/workflows/mic-speech-probe-temp.yml]
+permissions:
+  contents: read
+concurrency:
+  group: mic-speech-probe-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    outputs:
+      builds: ${{ steps.plan.outputs.builds }}
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - name: Select the builds to compare
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          builds='[{"name":"v21","ref":"refs/tags/v21"}'
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/fix/dictation-no-lost-audio" --jq .ref >/dev/null; then
+            builds="$builds,{\"name\":\"fix\",\"ref\":\"refs/heads/fix/dictation-no-lost-audio\"}"
+          fi
+          if [ "${latest#v}" -gt 21 ]; then
+            builds="$builds,{\"name\":\"$latest\",\"ref\":\"refs/tags/$latest\"}"
+          fi
+          echo "builds=$builds]" >> "$GITHUB_OUTPUT"
+  build:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    strategy:
+      fail-fast: false
+      matrix:
+        build: ${{ fromJSON(needs.plan.outputs.builds) }}
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Synthesize speech
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq open-jtalk open-jtalk-mecab-naist-jdic hts-voice-nitech-jp-atr503-m001 sox >/dev/null
+          bash scripts/probe/synth.sh speech
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with: { distribution: temurin, java-version: '27' }
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Build the app with the file microphone
+        env:
+          REF: ${{ matrix.build.ref }}
+        run: |
+          build() { ./gradlew --no-daemon --init-script scripts/maven-central-mirror.init.gradle "$@"; }
+          build :fake-meeting:assembleDebug
+          cp verification/fake-meeting/build/outputs/apk/debug/fake-meeting-debug.apk .
+          git fetch -q --depth 1 origin "$REF"
+          git worktree add -q "$RUNNER_TEMP/src" FETCH_HEAD
+          git -C "$RUNNER_TEMP/src" rev-parse HEAD | tee source-commit.txt
+          python3 scripts/probe/patch_mic.py "$RUNNER_TEMP/src" speech/speech.pcm
+          (cd "$RUNNER_TEMP/src" && build :app:assembleDebug)
+          cp "$RUNNER_TEMP/src/app/build/outputs/apk/debug/app-debug.apk" "${{ matrix.build.name }}.apk"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: inputs-${{ matrix.build.name }}
+          retention-days: 1
+          overwrite: true
+          path: |
+            ${{ matrix.build.name }}.apk
+            fake-meeting-debug.apk
+            source-commit.txt
+            speech/sentence.b64
+            speech/speech.pcm
+  probe:
+    needs: [plan, build]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    strategy:
+      fail-fast: false
+      matrix:
+        build: ${{ fromJSON(needs.plan.outputs.builds) }}
+        kind: [full, stop]
+    env:
+      QEMU_AUDIO_DRV: none
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: inputs-${{ matrix.build.name }}
+          path: .
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run the case on an Android 16 emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -no-snapshot -camera-back none
+          script: bash scripts/probe/run.sh ${{ matrix.build.name }} ${{ matrix.kind }}
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: evidence-${{ matrix.build.name }}-${{ matrix.kind }}
+          retention-days: 1
+          overwrite: true
+          path: evidence
+          if-no-files-found: warn
