@@ -58,32 +58,24 @@ class SessionFeeder(
         val reclaimed = ByteArrayOutputStream()
         val current = thread
         val deadline = System.nanoTime() + joinMillis * 1_000_000
-        val drainer = if (current?.isAlive == true) Thread {
-            val buffer = ByteArray(CHUNK_BYTES)
-            try {
-                while (current.isAlive) {
-                    val count = unread.read(buffer)
-                    if (count > 0) synchronized(reclaimed) { reclaimed.write(buffer, 0, count) }
-                }
-            } catch (_: Exception) {
-            }
-        }.also { it.start() } else null
+        val buffer = ByteArray(CHUNK_BYTES)
         while (current?.isAlive == true && System.nanoTime() < deadline) {
-            Thread.yield()
+            val available = unread.available()
+            if (available > 0) {
+                val count = unread.read(buffer)
+                if (count > 0) reclaimed.write(buffer, 0, count)
+            } else {
+                Thread.sleep(POLL_MILLIS)
+            }
         }
-        val remainingMillis = (deadline - System.nanoTime()) / 1_000_000
-        if (remainingMillis > 0) current?.join(remainingMillis)
         val writerEnded = current == null || !current.isAlive
         if (writerEnded) {
             closeSink()
-            drainer?.join(POLL_MILLIS * 2)
             while (drain(reclaimed)) {
             }
-        } else {
-            drainer?.interrupt()
         }
         thread = null
-        synchronized(reclaimed) { backlog.returnToFront(reclaimed.toByteArray()) }
+        backlog.returnToFront(reclaimed.toByteArray())
         return writerEnded
     }
 

@@ -130,7 +130,7 @@ class DictationAccessibilityService : AccessibilityService() {
             currentLoop = RecordingLoop({ buffer -> currentRecorder.read(buffer, 0, buffer.size) }, sink) { error ->
                 Log.e(TAG, "Recording failed", error)
                 handler.post {
-                    if (recordingLoop === currentLoop && active && !error.message.orEmpty().contains("negative count")) {
+                    if (recordingLoop === currentLoop && active) {
                         abortDictation()
                         RecordingFailureNotifier.show(this)
                         Toast.makeText(this, DictationStartMessages.RECORDING_FAILURE, Toast.LENGTH_LONG).show()
