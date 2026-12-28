@@ -31,8 +31,16 @@ class InstallApkActivityMainThreadTest {
         shadowOf(context.packageManager).setCanRequestPackageInstalls(true)
 
         controller.setup()
+        shadowOf(context.packageManager).setCanRequestPackageInstalls(false)
 
         assertTrue("APK install work did not finish", recordingInput.closed.await(5, TimeUnit.SECONDS))
+        val activity = controller.get()
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (!activity.isFinishing && System.nanoTime() < deadline) {
+            shadowOf(Looper.getMainLooper()).runToEndOfTasks()
+        }
+        assertTrue("APK install result was not handled", activity.isFinishing)
+        shadowOf(Looper.getMainLooper()).runToEndOfTasks()
         assertFalse(
             "APK was read on the main looper thread",
             recordingInput.readThreads.any { it == Looper.getMainLooper().thread },
