@@ -90,7 +90,7 @@ class MainActivity : AppCompatActivity() {
             addView(button("Open accessibility settings") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) })
         }
         content.addView(accessibilityGuide)
-        content.addView(textView("Japanese recognition: ${if (android.os.Build.VERSION.SDK_INT >= 34) if (SpeechRecognizer.isRecognitionAvailable(this)) "Supported" else "Not supported" else "Unknown"}"))
+        content.addView(textView("Speech recognizer: ${if (SpeechRecognizer.isRecognitionAvailable(this)) "Available" else "Not available"}"))
 
         updateCheckStatus = textView()
         content.addView(updateCheckStatus)
