@@ -11,6 +11,9 @@ object DictationStartPlanner {
 }
 
 object DictationStartMessages {
+    const val RECORDING_START_FAILURE = "Cannot start recording. Close other apps using the microphone, then try again."
+    const val RECORDING_FAILURE = "Recording stopped because the microphone failed."
+
     fun buttonLabel(start: DictationStart): String = when (start) {
         DictationStart.START -> "🎙"
         DictationStart.MICROPHONE_NOT_ALLOWED -> "No mic access"
