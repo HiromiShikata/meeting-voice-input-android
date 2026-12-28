@@ -58,6 +58,7 @@ class DictationAccessibilityService : AccessibilityService() {
     private var pendingNode: AccessibilityNodeInfo? = null
     private var pendingStart = -1
     private var pendingEnd = -1
+    private var pendingText: String? = null
     private var backlog = AudioBacklog(BACKLOG_CAPACITY_BYTES)
     private val handler = Handler(Looper.getMainLooper())
     private val drainDeadline = Runnable { if (draining) completeFlow(flow.abort()) }
@@ -319,14 +320,17 @@ class DictationAccessibilityService : AccessibilityService() {
             pendingNode = null
             pendingStart = -1
             pendingEnd = -1
+            pendingText = null
         }
         val insertionMethod = insertText(inserted)
         if (node != null && (insertionMethod == InsertionMethod.SET_TEXT || insertionMethod == InsertionMethod.PASTE_DICTATED_TEXT)) {
             pendingEnd = pendingStart + inserted.length
+            pendingText = inserted
         } else {
             pendingNode = null
             pendingStart = -1
             pendingEnd = -1
+            pendingText = null
         }
     }
 
@@ -354,7 +358,21 @@ class DictationAccessibilityService : AccessibilityService() {
         val node = pendingNode ?: run { insertText(inserted); return }
         node.refresh()
         val existing = if (node.isShowingHintText) "" else node.text?.toString() ?: ""
-        val result = TextInsertion.insertAtSelection(existing, pendingStart, pendingEnd, inserted)
+        val provisional = pendingText
+        val rangeMatches = provisional != null && pendingStart >= 0 && pendingStart <= pendingEnd && pendingEnd <= existing.length && existing.substring(pendingStart, pendingEnd) == provisional
+        val occurrenceStart = if (rangeMatches) pendingStart else provisional?.let {
+            val first = existing.indexOf(it)
+            if (first >= 0 && first == existing.lastIndexOf(it)) first else null
+        }
+        if (occurrenceStart == null) {
+            pendingNode = null
+            pendingStart = -1
+            pendingEnd = -1
+            pendingText = null
+            insertText(inserted)
+            return
+        }
+        val result = TextInsertion.insertAtSelection(existing, occurrenceStart, occurrenceStart + provisional!!.length, inserted)
         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, result.text) }
         if (node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) moveSelection(node, result.selection)
         else {
@@ -364,6 +382,7 @@ class DictationAccessibilityService : AccessibilityService() {
         pendingNode = null
         pendingStart = -1
         pendingEnd = -1
+        pendingText = null
     }
 
     private fun moveSelection(node: AccessibilityNodeInfo, position: Int) {
