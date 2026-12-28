@@ -16,6 +16,8 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.util.Collections
+import org.robolectric.annotation.RealObject
 
 @RunWith(RobolectricTestRunner::class)
 @Config(shadows = [StableAudioRecordShadow::class])
@@ -26,7 +28,7 @@ class DictationSessionBoundaryTest {
 
     @Before
     fun setUp() {
-        StableAudioRecordShadow.created = 0
+        StableAudioRecordShadow.instances.clear()
         startCalls = 0
         DictationAccessibilityService.speechSessions = object : SpeechSessions {
             override fun isAvailable(context: Context) = true
@@ -57,7 +59,8 @@ class DictationSessionBoundaryTest {
         listeners.first().onError(SpeechRecognizer.ERROR_NO_MATCH)
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(400))
 
-        assertEquals(1, StableAudioRecordShadow.created)
+        Thread.sleep(50)
+        assertEquals(1, StableAudioRecordShadow.instances.size)
         assertEquals(2, startCalls)
     }
 
@@ -69,7 +72,7 @@ class DictationSessionBoundaryTest {
 @org.robolectric.annotation.Implements(AudioRecord::class)
 class StableAudioRecordShadow {
     companion object {
-        var created = 0
+        val instances = Collections.synchronizedSet(mutableSetOf<AudioRecord>())
 
         @JvmStatic
         @org.robolectric.annotation.Implementation
@@ -77,13 +80,13 @@ class StableAudioRecordShadow {
     }
 
     @org.robolectric.annotation.Implementation
-    fun native_setup(vararg arguments: Any?): Int {
-        created += 1
-        return 0
-    }
+    fun native_setup(vararg arguments: Any?): Int = 0
 
     @org.robolectric.annotation.Implementation
-    fun native_start(event: Int, syncEvent: Int): Int = 0
+    fun native_start(event: Int, syncEvent: Int): Int {
+        instances += audioRecord
+        return 0
+    }
 
     @org.robolectric.annotation.Implementation
     fun native_read_in_byte_array(audioData: ByteArray, offsetInBytes: Int, sizeInBytes: Int, blocking: Boolean): Int = 0
@@ -93,4 +96,7 @@ class StableAudioRecordShadow {
 
     @org.robolectric.annotation.Implementation
     fun native_release() = Unit
+
+    @RealObject
+    lateinit var audioRecord: AudioRecord
 }
