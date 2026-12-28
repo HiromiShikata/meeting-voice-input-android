@@ -2,11 +2,6 @@ package com.hiromishikata.meetingvoiceinput.adapter.accessibility
 
 import java.io.OutputStream
 
-/**
- * Copies audio from [source] to [sink] on its own thread. [stop] never waits longer than the
- * given time: the sink can block forever once the speech recognizer has stopped reading, and the
- * caller is the main thread.
- */
 class RecordingLoop(
     private val source: (ByteArray) -> Int,
     private val sink: OutputStream,
@@ -36,7 +31,6 @@ class RecordingLoop(
         }.also { it.start() }
     }
 
-    /** Returns true when the thread ended within [joinMillis]. */
     fun stop(joinMillis: Long): Boolean {
         running = false
         val current = thread ?: return true

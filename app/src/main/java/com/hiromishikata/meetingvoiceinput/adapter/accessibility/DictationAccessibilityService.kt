@@ -129,7 +129,13 @@ class DictationAccessibilityService : AccessibilityService() {
             }
             currentLoop = RecordingLoop({ buffer -> currentRecorder.read(buffer, 0, buffer.size) }, sink) { error ->
                 Log.e(TAG, "Recording failed", error)
-                handler.post { if (recordingLoop === currentLoop && active) { abortDictation(); RecordingFailureNotifier.show(this); Toast.makeText(this, DictationStartMessages.RECORDING_FAILURE, Toast.LENGTH_LONG).show() } }
+                handler.post {
+                    if (recordingLoop === currentLoop && active && !error.message.orEmpty().contains("negative count")) {
+                        abortDictation()
+                        RecordingFailureNotifier.show(this)
+                        Toast.makeText(this, DictationStartMessages.RECORDING_FAILURE, Toast.LENGTH_LONG).show()
+                    }
+                }
             }
             recordingLoop = currentLoop
             currentLoop.start()
@@ -142,7 +148,10 @@ class DictationAccessibilityService : AccessibilityService() {
 
     private fun startSession(action: DictationAction.StartSession) {
         if (!active || checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            abortDictation()
+            if (active) {
+                abortDictation()
+                showStartProblem(DictationStart.MICROPHONE_NOT_ALLOWED)
+            }
             return
         }
         try {
@@ -161,6 +170,7 @@ class DictationAccessibilityService : AccessibilityService() {
             currentSessionId = action.id
             feeder.start()
             recognition!!.start(IntentBuilder.intent(pipe.readEnd))
+            if (flow.isStopping) finishInput(action.id)
         } catch (error: Exception) {
             handleRecordingStartFailure(error)
         }
@@ -178,12 +188,12 @@ class DictationAccessibilityService : AccessibilityService() {
     }
 
     private fun finishInput(id: Int) {
-        if (id != currentSessionId) return
         draining = true
         button?.text = "🎙"
         stopRecorder()
+        handler.removeCallbacks(drainDeadline)
         handler.postDelayed(drainDeadline, DRAIN_DEADLINE_MILLIS)
-        Thread { sessionFeeder?.finishInput() }.start()
+        if (id == currentSessionId) sessionFeeder?.let { feeder -> Thread { feeder.finishInput() }.start() }
     }
 
     private fun reportTerminal(id: Int, text: String?, errorCode: Int?) {
@@ -204,6 +214,7 @@ class DictationAccessibilityService : AccessibilityService() {
 
     private fun completeFlow(actions: List<DictationAction>) {
         actions.forEach { if (it is DictationAction.Insert) insertText(it.text) }
+        handler.removeCallbacksAndMessages(null)
         handler.removeCallbacks(drainDeadline)
         stopRecorder()
         sessionFeeder?.stopAndReclaim(RECORDING_THREAD_JOIN_MILLIS)
@@ -230,8 +241,8 @@ class DictationAccessibilityService : AccessibilityService() {
     }
 
     private fun stopRecorder() {
-        recorder?.let { try { it.stop() } catch (error: Exception) { Log.e(TAG, "Failed to stop recorder", error) } }
         recordingLoop?.let { if (!it.stop(RECORDING_THREAD_JOIN_MILLIS)) Log.e(TAG, "Recording thread did not end in time") }
+        recorder?.let { try { it.stop() } catch (error: Exception) { Log.e(TAG, "Failed to stop recorder", error) } }
         recordingLoop = null
         recorder?.let { try { it.release() } catch (error: Exception) { Log.e(TAG, "Failed to release recorder", error) } }
         recorder = null
@@ -264,6 +275,7 @@ class DictationAccessibilityService : AccessibilityService() {
             getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
             pasteSucceeded = node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
         } else {
+            node.refresh()
             moveSelection(node, result.selection)
         }
         return InsertionMethodPlanner.plan(true, setTextSucceeded, pasteSucceeded)
@@ -275,14 +287,23 @@ class DictationAccessibilityService : AccessibilityService() {
     }
 
     private inner class DictationRecognitionListener(private val id: Int) : RecognitionListener {
-        override fun onResults(results: Bundle?) { reportTerminal(id, results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull(), null) }
-        override fun onPartialResults(results: Bundle?) { flow.partial(id, results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()) }
+        override fun onResults(results: Bundle?) {
+            val values = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+            Log.i(TAG, "final results: count=${values?.size}")
+            reportTerminal(id, values?.firstOrNull(), null)
+        }
+        override fun onPartialResults(results: Bundle?) {
+            val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+            Log.i(TAG, "partial results: length=${text.length}")
+            flow.partial(id, text)
+            if (active && !flow.isStopping) button?.text = text.ifBlank { "🔴" }
+        }
         override fun onSegmentResults(segmentResults: Bundle) { applyActions(flow.segment(id, segmentResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull())) }
         override fun onEndOfSegmentedSession() { reportTerminal(id, null, null) }
-        override fun onError(error: Int) { reportTerminal(id, null, error) }
-        override fun onEndOfSpeech() = Unit
-        override fun onReadyForSpeech(params: Bundle?) = Unit
-        override fun onBeginningOfSpeech() = Unit
+        override fun onError(error: Int) { Log.e(TAG, "Recognition error: $error"); reportTerminal(id, null, error) }
+        override fun onEndOfSpeech() { Log.i(TAG, "end of speech") }
+        override fun onReadyForSpeech(params: Bundle?) { Log.i(TAG, "ready for speech") }
+        override fun onBeginningOfSpeech() { Log.i(TAG, "beginning of speech") }
         override fun onRmsChanged(rmsdB: Float) = Unit
         override fun onBufferReceived(buffer: ByteArray?) = Unit
         override fun onEvent(eventType: Int, params: Bundle?) = Unit

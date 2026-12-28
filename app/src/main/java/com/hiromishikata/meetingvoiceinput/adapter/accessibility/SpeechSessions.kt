@@ -10,7 +10,6 @@ interface SpeechSession {
     fun finish()
     fun destroy()
     fun useListener(listener: RecognitionListener) {}
-    fun release() {}
 }
 
 interface SpeechSessions {
