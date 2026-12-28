@@ -2,17 +2,15 @@ package com.hiromishikata.meetingvoiceinput.adapter.accessibility
 
 import android.os.ParcelFileDescriptor
 import java.io.FileOutputStream
+import java.io.FileInputStream
 
-/**
- * Audio pipe between the microphone recording thread (write end) and the speech recognizer
- * (read end). The recognizer marshals the read end to another process after startListening()
- * returns, so the read end MUST stay open until [close] is called by the session owner.
- */
 class RecognitionPipe private constructor(
     val readEnd: ParcelFileDescriptor,
     private val writeEnd: ParcelFileDescriptor,
 ) {
     fun openOutput(): FileOutputStream = FileOutputStream(writeEnd.fileDescriptor)
+
+    fun openInput(): FileInputStream = FileInputStream(readEnd.fileDescriptor)
 
     fun closeWriteEnd() {
         writeEnd.close()

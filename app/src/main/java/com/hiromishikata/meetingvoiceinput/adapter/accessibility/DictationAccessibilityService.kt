@@ -2,229 +2,311 @@ package com.hiromishikata.meetingvoiceinput.adapter.accessibility
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ClipDescription
+import android.content.Intent
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Bundle
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.ClipDescription
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.PersistableBundle
+import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
-import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
-import android.widget.TextView
-import android.widget.Toast
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
-import com.hiromishikata.meetingvoiceinput.domain.TextInsertion
-import com.hiromishikata.meetingvoiceinput.domain.TextInsertionGuard
-import com.hiromishikata.meetingvoiceinput.domain.RecognitionRestartPolicy
-import com.hiromishikata.meetingvoiceinput.domain.PartialTextBuffer
-import com.hiromishikata.meetingvoiceinput.domain.InsertionMethod
-import com.hiromishikata.meetingvoiceinput.domain.InsertionMethodPlanner
+import android.widget.TextView
+import android.widget.Toast
+import com.hiromishikata.meetingvoiceinput.domain.AudioBacklog
+import com.hiromishikata.meetingvoiceinput.domain.DictationAction
+import com.hiromishikata.meetingvoiceinput.domain.DictationFlow
 import com.hiromishikata.meetingvoiceinput.domain.DictationStart
 import com.hiromishikata.meetingvoiceinput.domain.DictationStartMessages
 import com.hiromishikata.meetingvoiceinput.domain.DictationStartPlanner
-import com.hiromishikata.meetingvoiceinput.domain.RecordingStart
-import com.hiromishikata.meetingvoiceinput.domain.RecordingStartPlanner
-import java.io.FileInputStream
+import com.hiromishikata.meetingvoiceinput.domain.InsertionMethod
+import com.hiromishikata.meetingvoiceinput.domain.InsertionMethodPlanner
+import com.hiromishikata.meetingvoiceinput.domain.TextInsertion
+import com.hiromishikata.meetingvoiceinput.domain.TextInsertionGuard
+import java.io.OutputStream
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 class DictationAccessibilityService : AccessibilityService() {
     private var button: TextView? = null
     private var recorder: AudioRecord? = null
     private var recordingLoop: RecordingLoop? = null
-    private var pipe: RecognitionPipe? = null
     private var recognition: SpeechSession? = null
+    private var sessionPipe: RecognitionPipe? = null
+    private var sessionFeeder: SessionFeeder? = null
+    private var sessionInput: java.io.InputStream? = null
+    private var currentSessionId = 0
     private var active = false
-    private var restartScheduled = false
-    private val partialText = PartialTextBuffer()
+    private var draining = false
+    private var flow = DictationFlow()
+    private var backlog = AudioBacklog(BACKLOG_CAPACITY_BYTES)
+    private val handler = Handler(Looper.getMainLooper())
+    private val drainDeadline = Runnable { if (draining) completeFlow(flow.abort()) }
     private var downX = 0f
     private var downY = 0f
     private var dragging = false
-    private val handler = Handler(Looper.getMainLooper())
-    override fun onServiceConnected() { serviceInfo = serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }; val windowManager = getSystemService(WindowManager::class.java)
+
+    override fun onServiceConnected() {
+        serviceInfo = serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
+        val windowManager = getSystemService(WindowManager::class.java)
         val params = WindowManager.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.CENTER_VERTICAL or Gravity.END }
         button = TextView(this).apply {
-            text = "🎙"; textSize = 24f; setPadding(24, 12, 24, 12)
-            addOnLayoutChangeListener { view, left, top, right, bottom, _, _, _, _ ->
-                view.systemGestureExclusionRects = listOf(Rect(0, 0, right - left, bottom - top))
-            }
-            var initialButtonX = params.x
-            var initialButtonY = params.y
+            text = "🎙"
+            textSize = 24f
+            setPadding(24, 12, 24, 12)
+            addOnLayoutChangeListener { view, left, top, right, bottom, _, _, _, _ -> view.systemGestureExclusionRects = listOf(Rect(0, 0, right - left, bottom - top)) }
+            var initialX = params.x
+            var initialY = params.y
             setOnTouchListener { _, event ->
                 when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> { downX = event.rawX; downY = event.rawY; initialButtonX = params.x; initialButtonY = params.y; dragging = false; true }
+                    MotionEvent.ACTION_DOWN -> { downX = event.rawX; downY = event.rawY; initialX = params.x; initialY = params.y; dragging = false; true }
                     MotionEvent.ACTION_MOVE -> {
-                        val totalDx = event.rawX - downX
-                        val totalDy = event.rawY - downY
-                        if (!dragging && (kotlin.math.abs(totalDx) > ViewConfiguration.get(this@DictationAccessibilityService).scaledTouchSlop || kotlin.math.abs(totalDy) > ViewConfiguration.get(this@DictationAccessibilityService).scaledTouchSlop)) dragging = true
-                        if (dragging) {
-                            params.x = initialButtonX - totalDx.roundToInt()
-                            params.y = initialButtonY + totalDy.roundToInt()
-                            windowManager.updateViewLayout(this, params)
-                        }
+                        val dx = event.rawX - downX
+                        val dy = event.rawY - downY
+                        if (!dragging && (abs(dx) > ViewConfiguration.get(this@DictationAccessibilityService).scaledTouchSlop || abs(dy) > ViewConfiguration.get(this@DictationAccessibilityService).scaledTouchSlop)) dragging = true
+                        if (dragging) { params.x = initialX - dx.roundToInt(); params.y = initialY + dy.roundToInt(); windowManager.updateViewLayout(this, params) }
                         true
                     }
-                    MotionEvent.ACTION_UP -> { if (!dragging) { if (active) stopDictation() else startDictation() }; true }
+                    MotionEvent.ACTION_UP -> { if (!dragging && !draining) { if (active) stopDictation() else startDictation() }; true }
                     else -> true
                 }
             }
         }
-        windowManager.addView(button, params) }
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
-    override fun onInterrupt() { stopDictation() }
-    override fun onDestroy() { stopDictation(); button?.let { getSystemService(WindowManager::class.java).removeView(it) }; super.onDestroy() }
-    private fun startDictation() {
-        val start = DictationStartPlanner.plan(
-            checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED,
-            speechSessions.isAvailable(this),
-        )
-        if (start != DictationStart.START) { showStartProblem(start); return }
-        active = true; button?.text = "🔴"; startRecognition()
+        windowManager.addView(button, params)
     }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    override fun onInterrupt() = abortDictation()
+    override fun onDestroy() { abortDictation(); button?.let { getSystemService(WindowManager::class.java).removeView(it) }; super.onDestroy() }
+
+    private fun startDictation() {
+        val start = DictationStartPlanner.plan(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED, speechSessions.isAvailable(this))
+        if (start != DictationStart.START) { showStartProblem(start); return }
+        active = true
+        draining = false
+        button?.text = "🔴"
+        flow = DictationFlow()
+        backlog = AudioBacklog(BACKLOG_CAPACITY_BYTES)
+        if (!startRecorder()) return
+        applyActions(flow.start())
+    }
+
     private fun showStartProblem(start: DictationStart) {
         button?.text = DictationStartMessages.buttonLabel(start)
         Toast.makeText(this, DictationStartMessages.explanation(start), Toast.LENGTH_LONG).show()
         handler.postDelayed({ if (!active) button?.text = "🎙" }, START_PROBLEM_LABEL_MILLIS)
     }
-    private fun stopDictation() { active = false; restartScheduled = false; stopRecognitionSession(); insertText(partialText.takeOnStop()); handler.removeCallbacksAndMessages(null); button?.text = "🎙" }
-    private fun scheduleRestart(delayMillis: Long) {
-        if (RecognitionRestartPolicy.shouldStartNewSession(active, restartScheduled)) {
-            restartScheduled = true
-            handler.postDelayed(restartRunnable, delayMillis)
+
+    private fun startRecorder(): Boolean {
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            handleRecordingStartFailure(SecurityException("Record audio permission is not granted"))
+            return false
         }
-    }
-    private val restartRunnable = Runnable { restartScheduled = false; if (active) startRecognition() }
-    private fun startRecognition() {
-        stopRecognitionSession()
-        if (RecordingStartPlanner.plan(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) == RecordingStart.PERMISSION_MISSING) {
-            Log.e("DictationService", "Record audio permission is not granted")
-            stopDictation()
-            button?.text = "🎙"
-            Toast.makeText(this, DictationStartMessages.explanation(DictationStart.MICROPHONE_NOT_ALLOWED), Toast.LENGTH_LONG).show()
-            return
-        }
-        if (!active || !speechSessions.isAvailable(this)) return
-        val currentPipe = try {
-            RecognitionPipe.create()
-        } catch (error: Exception) {
-            handleRecordingStartFailure(error)
-            return
-        }
-        pipe = currentPipe
         try {
-            recognition = speechSessions.create(this, DictationRecognitionListener(this) { text, final -> if (final) { insertText(partialText.takeForFinal(text)); scheduleRestart(300) } else { partialText.update(text); button?.text = text.ifBlank { "🔴" } } }).also { it.start(IntentBuilder.intent(currentPipe.readEnd)) }
-            val currentRecorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT) * 2)
-            recorder = currentRecorder
+            val size = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT) * 2
+            val currentRecorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size)
             currentRecorder.startRecording()
+            recorder = currentRecorder
             lateinit var currentLoop: RecordingLoop
-            currentLoop = RecordingLoop({ buffer -> currentRecorder.read(buffer, 0, buffer.size) }, currentPipe.openOutput()) { error ->
-                Log.e("DictationService", "Recording failed", error)
-                handler.post {
-                    if (recordingLoop !== currentLoop || !active) return@post
-                    stopDictation()
-                    button?.text = "🎙"
-                    RecordingFailureNotifier.show(this)
-                    Toast.makeText(this, DictationStartMessages.RECORDING_FAILURE, Toast.LENGTH_LONG).show()
-                }
+            val sink = object : OutputStream() {
+                override fun write(data: ByteArray, offset: Int, count: Int) = backlog.append(data, offset, count)
+                override fun write(value: Int) = backlog.append(byteArrayOf(value.toByte()), 0, 1)
+            }
+            currentLoop = RecordingLoop({ buffer -> currentRecorder.read(buffer, 0, buffer.size) }, sink) { error ->
+                Log.e(TAG, "Recording failed", error)
+                handler.post { if (recordingLoop === currentLoop && active) { abortDictation(); RecordingFailureNotifier.show(this); Toast.makeText(this, DictationStartMessages.RECORDING_FAILURE, Toast.LENGTH_LONG).show() } }
             }
             recordingLoop = currentLoop
             currentLoop.start()
+            return true
+        } catch (error: Exception) {
+            handleRecordingStartFailure(error)
+            return false
+        }
+    }
+
+    private fun startSession(action: DictationAction.StartSession) {
+        if (!active || checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            abortDictation()
+            return
+        }
+        try {
+            if (action.recreateRecognizer) {
+                recognition?.destroy()
+                recognition = null
+            }
+            val pipe = RecognitionPipe.create()
+            val input = pipe.openInput()
+            val feeder = SessionFeeder(backlog, pipe.openOutput(), input) { pipe.closeWriteEnd() }
+            val listener = DictationRecognitionListener(action.id)
+            if (recognition == null) recognition = speechSessions.create(this, listener) else recognition!!.useListener(listener)
+            sessionPipe = pipe
+            sessionInput = input
+            sessionFeeder = feeder
+            currentSessionId = action.id
+            feeder.start()
+            recognition!!.start(IntentBuilder.intent(pipe.readEnd))
         } catch (error: Exception) {
             handleRecordingStartFailure(error)
         }
     }
+
+    private fun applyActions(actions: List<DictationAction>) {
+        actions.forEach { action ->
+            when (action) {
+                is DictationAction.StartSession -> if (action.delayMillis == 0L) startSession(action) else handler.postDelayed({ if (active) startSession(action) }, action.delayMillis)
+                is DictationAction.Insert -> insertText(action.text)
+                is DictationAction.FinishInput -> finishInput(action.id)
+                DictationAction.Complete -> completeFlow(emptyList())
+            }
+        }
+    }
+
+    private fun finishInput(id: Int) {
+        if (id != currentSessionId) return
+        draining = true
+        button?.text = "🎙"
+        stopRecorder()
+        handler.postDelayed(drainDeadline, DRAIN_DEADLINE_MILLIS)
+        Thread { sessionFeeder?.finishInput() }.start()
+    }
+
+    private fun reportTerminal(id: Int, text: String?, errorCode: Int?) {
+        if (!active && !draining) return
+        if (id != currentSessionId) return
+        val feeder = sessionFeeder ?: return
+        val writerEnded = feeder.stopAndReclaim(RECORDING_THREAD_JOIN_MILLIS)
+        if (!writerEnded) Log.e(TAG, "Session feeder did not end in time")
+        sessionInput?.close()
+        sessionPipe?.closeReadEnd()
+        sessionFeeder = null
+        sessionPipe = null
+        sessionInput = null
+        val actions = if (errorCode == null) flow.result(id, text, backlog.size) else flow.error(id, errorCode, backlog.size)
+        if (errorCode != null) { button?.text = "Error"; Toast.makeText(this, "Recognition error: $errorCode", Toast.LENGTH_SHORT).show() }
+        applyActions(actions)
+    }
+
+    private fun completeFlow(actions: List<DictationAction>) {
+        actions.forEach { if (it is DictationAction.Insert) insertText(it.text) }
+        handler.removeCallbacks(drainDeadline)
+        stopRecorder()
+        sessionFeeder?.stopAndReclaim(RECORDING_THREAD_JOIN_MILLIS)
+        sessionInput?.close()
+        sessionPipe?.close()
+        sessionFeeder = null
+        sessionPipe = null
+        sessionInput = null
+        recognition?.destroy()
+        recognition = null
+        active = false
+        draining = false
+        button?.text = "🎙"
+    }
+
+    private fun abortDictation() {
+        if (!active && !draining) return
+        completeFlow(flow.abort())
+    }
+
+    private fun stopDictation() {
+        if (!active || draining) return
+        applyActions(flow.stop())
+    }
+
+    private fun stopRecorder() {
+        recorder?.let { try { it.stop() } catch (error: Exception) { Log.e(TAG, "Failed to stop recorder", error) } }
+        recordingLoop?.let { if (!it.stop(RECORDING_THREAD_JOIN_MILLIS)) Log.e(TAG, "Recording thread did not end in time") }
+        recordingLoop = null
+        recorder?.let { try { it.release() } catch (error: Exception) { Log.e(TAG, "Failed to release recorder", error) } }
+        recorder = null
+        if (backlog.droppedBytes > 0) Log.w(TAG, "Audio backlog dropped ${backlog.droppedBytes} bytes")
+    }
+
     private fun handleRecordingStartFailure(error: Exception) {
-        Log.e("DictationService", "Recording could not start", error)
-        stopDictation()
+        Log.e(TAG, "Recording could not start", error)
+        abortDictation()
         button?.text = "🎙"
         Toast.makeText(this, DictationStartMessages.RECORDING_START_FAILURE, Toast.LENGTH_LONG).show()
     }
-    private fun stopRecognitionSession() {
-        recognition?.destroy()
-        recognition = null
-        pipe?.let { current ->
-            try { current.closeReadEnd() } catch (error: Exception) { Log.e("DictationService", "Failed to close recognition pipe", error) }
-        }
-        recorder?.let { currentRecorder ->
-            try { currentRecorder.stop() } catch (error: Exception) { Log.e("DictationService", "Failed to stop recorder", error) }
-        }
-        recordingLoop?.let { loop ->
-            if (!loop.stop(RECORDING_THREAD_JOIN_MILLIS)) Log.e("DictationService", "Recording thread did not end in time")
-        }
-        recordingLoop = null
-        recorder?.let { currentRecorder ->
-            try { currentRecorder.release() } catch (error: Exception) { Log.e("DictationService", "Failed to release recorder", error) }
-        }
-        recorder = null
-        pipe?.let { current ->
-            try { current.close() } catch (error: Exception) { Log.e("DictationService", "Failed to close recognition pipe", error) }
-        }
-        pipe = null
-    }
-    private fun insertText(inserted: String) {
-        if (!TextInsertionGuard.shouldInsert(inserted)) return
+
+    private fun insertText(inserted: String): InsertionMethod {
+        if (!TextInsertionGuard.shouldInsert(inserted)) return InsertionMethod.FAILED
         val node = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-        val hasFocus = node != null
-        val insertionMethod = if (node != null) insertIntoNode(node, inserted) else InsertionMethodPlanner.plan(hasFocus, false, null)
-        when (insertionMethod) {
-            InsertionMethod.SET_TEXT -> {
-                Unit
-            }
-            InsertionMethod.PASTE_DICTATED_TEXT -> Unit
-            InsertionMethod.NO_FOCUSED_FIELD -> {
-                Log.e("DictationService", "dictation: no focused editable field; text not inserted")
-                button?.text = "Input error"
-            }
-            InsertionMethod.FAILED -> {
-                Log.e("DictationService", "dictation: insertion failed (SET_TEXT and PASTE both refused)")
-                button?.text = "Input error"
-            }
-        }
+        return if (node == null) { Log.e(TAG, "dictation: no focused editable field; text not inserted"); button?.text = "Input error"; InsertionMethod.NO_FOCUSED_FIELD } else insertIntoNode(node, inserted)
     }
+
     internal fun insertIntoNode(node: AccessibilityNodeInfo, inserted: String): InsertionMethod {
+        node.refresh()
         val existing = if (node.isShowingHintText) "" else node.text?.toString() ?: ""
-        val selectionStart = node.textSelectionStart
-        val selectionEnd = node.textSelectionEnd
-        val result = if (selectionStart < 0 && selectionEnd < 0) {
-            TextInsertion.insertAtSelection(existing, existing.length, existing.length, inserted)
-        } else {
-            TextInsertion.insertAtSelection(existing, selectionStart, selectionEnd, inserted)
-        }
-        val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, result.text) }
-        val setTextSucceeded = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        val result = TextInsertion.insertAtSelection(existing, existing.length, existing.length, inserted)
+        val setTextSucceeded = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, result.text) })
         var pasteSucceeded: Boolean? = null
         if (!setTextSucceeded) {
+            moveSelection(node, existing.length)
             val clip = ClipData.newPlainText("dictation", inserted)
             clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
             getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
             pasteSucceeded = node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+        } else {
+            moveSelection(node, result.selection)
         }
-        val insertionMethod = InsertionMethodPlanner.plan(true, setTextSucceeded, pasteSucceeded)
-        if (insertionMethod == InsertionMethod.SET_TEXT) {
-            val selectionArgs = Bundle().apply {
-                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, result.selection)
-                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, result.selection)
-            }
-            if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selectionArgs)) {
-                Log.e("DictationService", "Failed to set selection after ACTION_SET_TEXT")
-            }
-        }
-        return insertionMethod
+        return InsertionMethodPlanner.plan(true, setTextSucceeded, pasteSucceeded)
     }
-    private object IntentBuilder { fun intent(read: ParcelFileDescriptor) = android.content.Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply { putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, read); putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, 16000); putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1); putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT); putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ja-JP"); putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true) } }
-    private class DictationRecognitionListener(private val service: DictationAccessibilityService, private val result: (String, Boolean) -> Unit) : android.speech.RecognitionListener { override fun onResults(results: Bundle?) { Log.i("DictationService", "final results: count=${results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.size}"); result(results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty(), true) }; override fun onPartialResults(results: Bundle?) { Log.i("DictationService", "partial results: length=${results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.length}"); result(results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty(), false) }; override fun onError(error: Int) { Log.e("DictationService", "Recognition error: $error"); service.insertText(service.partialText.takeOnStop()); service.button?.text = "Error"; service.scheduleRestart(500) }; override fun onEndOfSpeech() { Log.i("DictationService", "end of speech"); service.recognition?.finish() }; override fun onReadyForSpeech(params: Bundle?) { Log.i("DictationService", "ready for speech") }; override fun onBeginningOfSpeech() { Log.i("DictationService", "beginning of speech") }; override fun onRmsChanged(rmsdB: Float) {}; override fun onBufferReceived(buffer: ByteArray?) {}; override fun onEvent(eventType: Int, params: Bundle?) {} }
-    companion object { private const val WRAP_CONTENT = -2; private const val RECORDING_THREAD_JOIN_MILLIS = 2000L; private const val START_PROBLEM_LABEL_MILLIS = 4000L; var speechSessions: SpeechSessions = AndroidSpeechSessions }
+
+    private fun moveSelection(node: AccessibilityNodeInfo, position: Int) {
+        if (node.textSelectionStart == position && node.textSelectionEnd == position) return
+        if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply { putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, position); putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, position) })) Log.e(TAG, "Failed to set selection after ACTION_SET_TEXT")
+    }
+
+    private inner class DictationRecognitionListener(private val id: Int) : RecognitionListener {
+        override fun onResults(results: Bundle?) { reportTerminal(id, results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull(), null) }
+        override fun onPartialResults(results: Bundle?) { flow.partial(id, results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()) }
+        override fun onSegmentResults(segmentResults: Bundle) { applyActions(flow.segment(id, segmentResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull())) }
+        override fun onEndOfSegmentedSession() { reportTerminal(id, null, null) }
+        override fun onError(error: Int) { reportTerminal(id, null, error) }
+        override fun onEndOfSpeech() = Unit
+        override fun onReadyForSpeech(params: Bundle?) = Unit
+        override fun onBeginningOfSpeech() = Unit
+        override fun onRmsChanged(rmsdB: Float) = Unit
+        override fun onBufferReceived(buffer: ByteArray?) = Unit
+        override fun onEvent(eventType: Int, params: Bundle?) = Unit
+    }
+
+    private object IntentBuilder {
+        fun intent(read: ParcelFileDescriptor) = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, read)
+            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, 16000)
+            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
+            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ja-JP")
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
+        }
+    }
+
+    companion object {
+        private const val TAG = "DictationService"
+        private const val WRAP_CONTENT = -2
+        private const val BACKLOG_CAPACITY_BYTES = 1_920_000
+        private const val RECORDING_THREAD_JOIN_MILLIS = 2000L
+        private const val DRAIN_DEADLINE_MILLIS = 10_000L
+        private const val START_PROBLEM_LABEL_MILLIS = 4000L
+        var speechSessions: SpeechSessions = AndroidSpeechSessions
+    }
 }
