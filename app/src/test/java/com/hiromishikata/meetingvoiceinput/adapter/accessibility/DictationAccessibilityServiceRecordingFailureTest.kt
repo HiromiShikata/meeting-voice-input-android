@@ -101,7 +101,7 @@ class DictationAccessibilityServiceRecordingFailureTest {
     }
 }
 
-@org.robolectric.annotation.Implements(AudioRecord::class, looseSignatures = true)
+@org.robolectric.annotation.Implements(AudioRecord::class)
 class RecordingFailureAudioRecordShadow {
     enum class FailureMode { START_RECORDING, CREATE_AUDIO_RECORD, READ_FAILURE }
 

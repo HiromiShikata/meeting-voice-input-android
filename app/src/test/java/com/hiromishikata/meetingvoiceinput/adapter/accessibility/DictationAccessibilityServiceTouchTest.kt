@@ -108,7 +108,7 @@ class DictationAccessibilityServiceTouchTest {
     }
 }
 
-@org.robolectric.annotation.Implements(AudioRecord::class, looseSignatures = true)
+@org.robolectric.annotation.Implements(AudioRecord::class)
 class TouchAudioRecordShadow {
     companion object {
         @JvmStatic
