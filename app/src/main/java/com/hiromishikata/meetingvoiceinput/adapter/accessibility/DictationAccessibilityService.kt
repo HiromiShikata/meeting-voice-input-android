@@ -194,18 +194,7 @@ class DictationAccessibilityService : AccessibilityService() {
         actions.forEach { action ->
             when (action) {
                 is DictationAction.StartSession -> if (action.delayMillis == 0L) startSession(action) else handler.postDelayed({ if (active) startSession(action) }, action.delayMillis)
-                is DictationAction.Insert -> if (action.replacePending) replacePendingText(action.text) else insertText(action.text)
-                is DictationAction.InsertPending -> {
-                    val node = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-                    if (node != null) {
-                        node.refresh()
-                        pendingNode = node
-                        pendingStart = node.textSelectionStart
-                        pendingEnd = node.textSelectionEnd
-                    }
-                    insertText(action.text)
-                    if (pendingStart >= 0) pendingEnd = pendingStart + action.text.length
-                }
+                is DictationAction.Insert -> if (action.replacePending) replacePendingText(action.text) else insertAction(action.text)
                 is DictationAction.FinishInput -> finishInput(action.id)
                 is DictationAction.AwaitSegment -> handler.postDelayed({ applyActions(flow.segmentTimeout(action.id)) }, action.delayMillis)
                 DictationAction.Complete -> completeFlow(emptyList())
@@ -241,8 +230,7 @@ class DictationAccessibilityService : AccessibilityService() {
     private fun completeFlow(actions: List<DictationAction>) {
         actions.forEach {
             when (it) {
-                is DictationAction.Insert -> if (it.replacePending) replacePendingText(it.text) else insertText(it.text)
-                is DictationAction.InsertPending -> insertText(it.text)
+                is DictationAction.Insert -> if (it.replacePending) replacePendingText(it.text) else insertAction(it.text)
                 else -> Unit
             }
         }
@@ -293,6 +281,18 @@ class DictationAccessibilityService : AccessibilityService() {
         if (!TextInsertionGuard.shouldInsert(inserted)) return InsertionMethod.FAILED
         val node = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         return if (node == null) { Log.e(TAG, "dictation: no focused editable field; text not inserted"); button?.text = "Input error"; InsertionMethod.NO_FOCUSED_FIELD } else insertIntoNode(node, inserted)
+    }
+
+    private fun insertAction(inserted: String) {
+        val node = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        if (node != null) {
+            node.refresh()
+            pendingNode = node
+            pendingStart = if (node.textSelectionStart < 0) (node.text?.length ?: 0) else node.textSelectionStart
+            pendingEnd = if (node.textSelectionEnd < 0) pendingStart else node.textSelectionEnd
+        }
+        insertText(inserted)
+        if (node != null) pendingEnd = pendingStart + inserted.length
     }
 
     internal fun insertIntoNode(node: AccessibilityNodeInfo, inserted: String): InsertionMethod {

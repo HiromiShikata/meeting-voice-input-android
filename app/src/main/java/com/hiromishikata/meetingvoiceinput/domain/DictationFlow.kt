@@ -3,7 +3,6 @@ package com.hiromishikata.meetingvoiceinput.domain
 sealed interface DictationAction {
     data class StartSession(val id: Int, val delayMillis: Long, val recreateRecognizer: Boolean) : DictationAction
     data class Insert(val text: String, val replacePending: Boolean = false) : DictationAction
-    data class InsertPending(val text: String) : DictationAction
     data class FinishInput(val id: Int) : DictationAction
     data class AwaitSegment(val id: Int, val delayMillis: Long) : DictationAction
     data object Complete : DictationAction
@@ -19,7 +18,8 @@ class DictationFlow {
     private var segmentSeen = false
     private var started = false
     private var stoppingState = false
-    private var newUtterancePending = false
+    private var pendingReplacement = false
+    private var awaitingNextUtterance = false
 
     val isStopping: Boolean
         get() = stoppingState
@@ -36,9 +36,10 @@ class DictationFlow {
 
     fun partial(id: Int, text: String): List<DictationAction> {
         if (isCurrent(id) && text.isNotBlank()) {
-            if (newUtterancePending) {
+            if (awaitingNextUtterance) {
                 committedText = ""
-                newUtterancePending = false
+                pendingReplacement = false
+                awaitingNextUtterance = false
                 segmentSeen = false
             }
             latestPartial = text
@@ -52,10 +53,12 @@ class DictationFlow {
         utteranceEnded = false
         val segmentText = text?.takeIf { it.isNotBlank() } ?: latestPartial
         latestPartial = ""
-        return if (newUtterancePending) {
-            newUtterancePending = false
-            listOf(DictationAction.Insert(segmentText, replacePending = true))
-        } else insertUncommitted(segmentText)
+        awaitingNextUtterance = false
+        if (pendingReplacement) {
+            pendingReplacement = false
+            return if (segmentText == committedText) emptyList() else listOf(DictationAction.Insert(segmentText, replacePending = true))
+        }
+        return insertUncommitted(segmentText)
     }
 
     fun result(id: Int, text: String?, backlogBytes: Int): List<DictationAction> = terminal(id) {
@@ -107,7 +110,7 @@ class DictationFlow {
         if (!started) return listOf(DictationAction.Complete)
         started = false
         terminalHandled = true
-        val actions = if (latestPartial.isBlank()) emptyList() else listOf(DictationAction.InsertPending(latestPartial))
+        val actions = insertUncommitted(latestPartial)
         latestPartial = ""
         return actions + DictationAction.Complete
     }
@@ -137,9 +140,11 @@ class DictationFlow {
 
     private fun commitEndedUtterance(pendingInsert: Boolean): List<DictationAction> {
         utteranceEnded = false
-        val actions = if (latestPartial.isBlank()) emptyList() else if (pendingInsert) listOf(DictationAction.InsertPending(latestPartial)) else insertUncommitted(latestPartial)
+        val text = latestPartial
+        val actions = insertUncommitted(text)
+        pendingReplacement = pendingInsert && actions.isNotEmpty()
+        awaitingNextUtterance = actions.isNotEmpty()
         latestPartial = ""
-        newUtterancePending = true
         return actions
     }
 
