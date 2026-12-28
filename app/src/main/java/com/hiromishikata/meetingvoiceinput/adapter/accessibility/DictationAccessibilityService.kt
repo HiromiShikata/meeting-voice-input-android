@@ -51,6 +51,7 @@ class DictationAccessibilityService : AccessibilityService() {
     private var sessionFeeder: SessionFeeder? = null
     private var sessionInput: java.io.InputStream? = null
     private var currentSessionId = 0
+    private var preparedSessionId: Int? = null
     private var active = false
     private var draining = false
     private var flow = DictationFlow()
@@ -102,8 +103,16 @@ class DictationAccessibilityService : AccessibilityService() {
         button?.text = "🔴"
         flow = DictationFlow()
         backlog = AudioBacklog(BACKLOG_CAPACITY_BYTES)
+        val firstSession = flow.start().single() as DictationAction.StartSession
+        try {
+            recognition = speechSessions.create(this, DictationRecognitionListener(firstSession.id))
+            preparedSessionId = firstSession.id
+        } catch (error: Exception) {
+            handleRecordingStartFailure(error)
+            return
+        }
         if (!startRecorder()) return
-        applyActions(flow.start())
+        applyActions(listOf(firstSession.copy(recreateRecognizer = false)))
     }
 
     private fun showStartProblem(start: DictationStart) {
@@ -163,7 +172,9 @@ class DictationAccessibilityService : AccessibilityService() {
             val input = pipe.openInput()
             val feeder = SessionFeeder(backlog, pipe.openOutput(), input) { pipe.closeWriteEnd() }
             val listener = DictationRecognitionListener(action.id)
-            if (recognition == null) recognition = speechSessions.create(this, listener) else recognition!!.useListener(listener)
+            if (recognition == null) recognition = speechSessions.create(this, listener)
+            else if (preparedSessionId == action.id) preparedSessionId = null
+            else recognition!!.useListener(listener)
             sessionPipe = pipe
             sessionInput = input
             sessionFeeder = feeder
@@ -223,6 +234,7 @@ class DictationAccessibilityService : AccessibilityService() {
         sessionFeeder = null
         sessionPipe = null
         sessionInput = null
+        preparedSessionId = null
         recognition?.destroy()
         recognition = null
         active = false
