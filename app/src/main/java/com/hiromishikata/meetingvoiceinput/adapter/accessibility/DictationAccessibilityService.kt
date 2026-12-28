@@ -67,7 +67,7 @@ class DictationAccessibilityService : AccessibilityService() {
                         val totalDy = event.rawY - downY
                         if (!dragging && (kotlin.math.abs(totalDx) > ViewConfiguration.get(this@DictationAccessibilityService).scaledTouchSlop || kotlin.math.abs(totalDy) > ViewConfiguration.get(this@DictationAccessibilityService).scaledTouchSlop)) dragging = true
                         if (dragging) {
-                            params.x = initialButtonX + totalDx.roundToInt()
+                            params.x = initialButtonX - totalDx.roundToInt()
                             params.y = initialButtonY + totalDy.roundToInt()
                             windowManager.updateViewLayout(this, params)
                         }
@@ -107,8 +107,7 @@ class DictationAccessibilityService : AccessibilityService() {
         stopRecognitionSession()
         if (RecordingStartPlanner.plan(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) == RecordingStart.PERMISSION_MISSING) {
             Log.e("DictationService", "Record audio permission is not granted")
-            active = false
-            stopRecognitionSession()
+            stopDictation()
             button?.text = "🎙"
             Toast.makeText(this, DictationStartMessages.explanation(DictationStart.MICROPHONE_NOT_ALLOWED), Toast.LENGTH_LONG).show()
             return
@@ -131,9 +130,7 @@ class DictationAccessibilityService : AccessibilityService() {
                 Log.e("DictationService", "Recording failed", error)
                 handler.post {
                     if (recordingLoop !== currentLoop || !active) return@post
-                    active = false
-                    restartScheduled = false
-                    stopRecognitionSession()
+                    stopDictation()
                     button?.text = "🎙"
                     RecordingFailureNotifier.show(this)
                     Toast.makeText(this, DictationStartMessages.RECORDING_FAILURE, Toast.LENGTH_LONG).show()
@@ -147,9 +144,7 @@ class DictationAccessibilityService : AccessibilityService() {
     }
     private fun handleRecordingStartFailure(error: Exception) {
         Log.e("DictationService", "Recording could not start", error)
-        active = false
-        restartScheduled = false
-        stopRecognitionSession()
+        stopDictation()
         button?.text = "🎙"
         Toast.makeText(this, DictationStartMessages.RECORDING_START_FAILURE, Toast.LENGTH_LONG).show()
     }
