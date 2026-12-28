@@ -193,6 +193,7 @@ class DictationAccessibilityService : AccessibilityService() {
                 is DictationAction.StartSession -> if (action.delayMillis == 0L) startSession(action) else handler.postDelayed({ if (active) startSession(action) }, action.delayMillis)
                 is DictationAction.Insert -> insertText(action.text)
                 is DictationAction.FinishInput -> finishInput(action.id)
+                is DictationAction.AwaitSegment -> handler.postDelayed({ applyActions(flow.segmentTimeout(action.id)) }, action.delayMillis)
                 DictationAction.Complete -> completeFlow(emptyList())
             }
         }
@@ -313,9 +314,9 @@ class DictationAccessibilityService : AccessibilityService() {
         override fun onSegmentResults(segmentResults: Bundle) { applyActions(flow.segment(id, segmentResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull())) }
         override fun onEndOfSegmentedSession() { reportTerminal(id, null, null) }
         override fun onError(error: Int) { Log.e(TAG, "Recognition error: $error"); reportTerminal(id, null, error) }
-        override fun onEndOfSpeech() { Log.i(TAG, "end of speech") }
+        override fun onEndOfSpeech() { Log.i(TAG, "end of speech"); applyActions(flow.endOfSpeech(id)) }
         override fun onReadyForSpeech(params: Bundle?) { Log.i(TAG, "ready for speech") }
-        override fun onBeginningOfSpeech() { Log.i(TAG, "beginning of speech") }
+        override fun onBeginningOfSpeech() { Log.i(TAG, "beginning of speech"); applyActions(flow.beginningOfSpeech(id)) }
         override fun onRmsChanged(rmsdB: Float) = Unit
         override fun onBufferReceived(buffer: ByteArray?) = Unit
         override fun onEvent(eventType: Int, params: Bundle?) = Unit

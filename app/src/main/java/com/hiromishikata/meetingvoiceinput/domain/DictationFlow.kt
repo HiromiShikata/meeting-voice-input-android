@@ -4,6 +4,7 @@ sealed interface DictationAction {
     data class StartSession(val id: Int, val delayMillis: Long, val recreateRecognizer: Boolean) : DictationAction
     data class Insert(val text: String) : DictationAction
     data class FinishInput(val id: Int) : DictationAction
+    data class AwaitSegment(val id: Int, val delayMillis: Long) : DictationAction
     data object Complete : DictationAction
 }
 
@@ -12,6 +13,9 @@ class DictationFlow {
     private var currentId = 0
     private var terminalHandled = false
     private var latestPartial = ""
+    private var committedText = ""
+    private var utteranceEnded = false
+    private var segmentSeen = false
     private var started = false
     private var stoppingState = false
 
@@ -22,6 +26,9 @@ class DictationFlow {
         started = true
         stoppingState = false
         latestPartial = ""
+        committedText = ""
+        utteranceEnded = false
+        segmentSeen = false
         return listOf(newSession(recreateRecognizer = true, delayMillis = 0))
     }
 
@@ -32,25 +39,29 @@ class DictationFlow {
 
     fun segment(id: Int, text: String?): List<DictationAction> {
         if (!isCurrent(id)) return emptyList()
+        segmentSeen = true
+        utteranceEnded = false
         val segmentText = text?.takeIf { it.isNotBlank() } ?: latestPartial
         latestPartial = ""
-        return segmentText.takeIf { it.isNotBlank() }?.let { listOf(DictationAction.Insert(it)) } ?: emptyList()
+        return insertUncommitted(segmentText)
     }
 
     fun result(id: Int, text: String?, backlogBytes: Int): List<DictationAction> = terminal(id) {
         val insert = text?.takeIf { it.isNotBlank() } ?: latestPartial
         latestPartial = ""
+        utteranceEnded = false
         if (stoppingState) {
-            val actions = insertAction(insert)
+            val actions = insertUncommitted(insert)
             if (backlogBytes > 0) actions + newSession(recreateRecognizer = false, delayMillis = 0) else actions + DictationAction.Complete
         } else {
-            insertAction(insert) + newSession(recreateRecognizer = false, delayMillis = 0)
+            insertUncommitted(insert) + newSession(recreateRecognizer = false, delayMillis = 0)
         }
     }
 
     fun error(id: Int, code: Int, backlogBytes: Int): List<DictationAction> = terminal(id) {
-        val actions = insertAction(latestPartial)
+        val actions = insertUncommitted(latestPartial)
         latestPartial = ""
+        utteranceEnded = false
         if (stoppingState) {
             if (backlogBytes > 0) actions + newSession(recreateRecognizer = false, delayMillis = 0) else actions + DictationAction.Complete
         } else {
@@ -64,11 +75,27 @@ class DictationFlow {
         return listOf(DictationAction.FinishInput(currentId))
     }
 
+    fun endOfSpeech(id: Int): List<DictationAction> {
+        if (!isCurrent(id) || segmentSeen || utteranceEnded) return emptyList()
+        utteranceEnded = true
+        return listOf(DictationAction.AwaitSegment(id, SEGMENT_WAIT_MILLIS))
+    }
+
+    fun beginningOfSpeech(id: Int): List<DictationAction> {
+        if (!isCurrent(id) || !utteranceEnded) return emptyList()
+        return commitEndedUtterance()
+    }
+
+    fun segmentTimeout(id: Int): List<DictationAction> {
+        if (!isCurrent(id) || !utteranceEnded || segmentSeen) return emptyList()
+        return commitEndedUtterance()
+    }
+
     fun abort(): List<DictationAction> {
         if (!started) return listOf(DictationAction.Complete)
         started = false
         terminalHandled = true
-        val actions = insertAction(latestPartial)
+        val actions = insertUncommitted(latestPartial)
         latestPartial = ""
         return actions + DictationAction.Complete
     }
@@ -83,10 +110,27 @@ class DictationFlow {
         nextId += 1
         currentId = nextId
         terminalHandled = false
+        segmentSeen = false
+        utteranceEnded = false
         return DictationAction.StartSession(currentId, delayMillis, recreateRecognizer)
     }
 
     private fun isCurrent(id: Int): Boolean = started && id == currentId
 
-    private fun insertAction(text: String): List<DictationAction> = text.takeIf { it.isNotBlank() }?.let { listOf(DictationAction.Insert(it)) } ?: emptyList()
+    private fun insertUncommitted(text: String): List<DictationAction> {
+        if (text.isBlank() || text == committedText) return emptyList()
+        committedText = text
+        return listOf(DictationAction.Insert(text))
+    }
+
+    private fun commitEndedUtterance(): List<DictationAction> {
+        utteranceEnded = false
+        val actions = insertUncommitted(latestPartial)
+        latestPartial = ""
+        return actions
+    }
+
+    private companion object {
+        const val SEGMENT_WAIT_MILLIS = 2000L
+    }
 }

@@ -69,10 +69,8 @@ class SessionFeeder(
             }
         }
         val writerEnded = current == null || !current.isAlive
-        if (writerEnded) {
-            closeSink()
-            while (drain(reclaimed)) {
-            }
+        closeSink()
+        while (drain(reclaimed)) {
         }
         thread = null
         backlog.returnToFront(reclaimed.toByteArray())
