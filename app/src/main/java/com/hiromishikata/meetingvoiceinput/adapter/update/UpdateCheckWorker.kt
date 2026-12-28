@@ -39,7 +39,7 @@ class UpdateCheckWorker(context: Context, parameters: WorkerParameters) : Corout
             val preferences = UpdatePreferences(applicationContext)
             val token = preferences.updateToken
             val request = Request.Builder()
-                .url(ReleaseAssetSelector.releasesUrl("HiromiShikata", "meeting-voice-input-android"))
+                .url(releasesUrlProvider())
                 .header("Accept", "application/vnd.github+json")
                 .apply {
                     UpdateAuthorization.authorizationHeaders(token).forEach { (name, value) -> header(name, value) }
@@ -114,6 +114,11 @@ class UpdateCheckWorker(context: Context, parameters: WorkerParameters) : Corout
             recordUpdateCheck("Failed: ${error.message ?: error::class.simpleName}.")
             Result.failure()
         }
+    }
+
+    companion object {
+        /** Tests replace this to read a local server instead of the GitHub releases API. */
+        var releasesUrlProvider: () -> String = { ReleaseAssetSelector.releasesUrl("HiromiShikata", "meeting-voice-input-android") }
     }
 
     private fun recordUpdateCheck(result: String) {

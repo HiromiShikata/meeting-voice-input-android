@@ -18,6 +18,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.LiveData
 import androidx.lifecycle.Observer
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
@@ -40,6 +41,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var accessibilityStatus: TextView
     private lateinit var accessibilityGuide: LinearLayout
     private lateinit var settingsFeedback: TextView
+    private var observedUpdateCheck: LiveData<WorkInfo?>? = null
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         permissionFeedback.text = "Notifications: ${allowedText(granted)}."
         requestUnknownAppSourcesPermissionIfNeeded()
@@ -71,14 +73,12 @@ class MainActivity : AppCompatActivity() {
         versionStatus = textView()
         content.addView(versionStatus)
 
-        content.addView(textView("Permissions"))
         permissionStatus = textView()
         content.addView(permissionStatus)
         content.addView(button("Allow microphone, notifications and unknown app installs") { onAllowPermissionsPressed() })
         permissionFeedback = textView()
         content.addView(permissionFeedback)
 
-        content.addView(textView("Accessibility"))
         accessibilityStatus = textView()
         content.addView(accessibilityStatus)
         accessibilityGuide = LinearLayout(this).apply {
@@ -92,14 +92,12 @@ class MainActivity : AppCompatActivity() {
         content.addView(accessibilityGuide)
         content.addView(textView("Japanese recognition: ${if (android.os.Build.VERSION.SDK_INT >= 34) if (SpeechRecognizer.isRecognitionAvailable(this)) "Supported" else "Not supported" else "Unknown"}"))
 
-        content.addView(textView("Updates"))
         updateCheckStatus = textView()
         content.addView(updateCheckStatus)
         content.addView(button("Check for updates now") { startUpdateCheckNow() })
         updateCheckFeedback = textView()
         content.addView(updateCheckFeedback)
 
-        content.addView(textView("Settings"))
         val time = EditText(this).apply { hint = "Update check time UTC (HH:MM)"; setText(preferences.updateCheckTimeUtc) }
         content.addView(time)
         val token = EditText(this).apply { hint = "Update token (optional)"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }
@@ -182,7 +180,10 @@ class MainActivity : AppCompatActivity() {
     private fun startUpdateCheckNow() {
         val id = UpdateScheduler.scheduleImmediateCheck(this)
         updateCheckFeedback.text = "Update check started."
-        WorkManager.getInstance(this).getWorkInfoByIdLiveData(id).observe(this, Observer<WorkInfo?> { info ->
+        observedUpdateCheck?.removeObservers(this)
+        val liveData = WorkManager.getInstance(this).getWorkInfoByIdLiveData(id)
+        observedUpdateCheck = liveData
+        liveData.observe(this, Observer<WorkInfo?> { info ->
             if (info?.state?.isFinished == true) {
                 updateCheckFeedback.text = "Update check finished: ${info.state.name.lowercase(Locale.US)}."
                 updateCheckStatus.text = updateCheckText()

@@ -74,6 +74,19 @@ class MainActivityFeedbackTest {
     }
 
     @Test
+    fun checkForUpdatesNowReportsThatTheCheckStarted() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                findButton(activity.window.decorView, "Check for updates now").performClick()
+                assertEquals(
+                    "Update check started.",
+                    findTextView(activity.window.decorView, "Update check started.").text.toString(),
+                )
+            }
+        }
+    }
+
+    @Test
     fun showsTheInstalledVersionAndTheResultOfTheLastUpdateCheck() {
         val application = ApplicationProvider.getApplicationContext<Application>()
         UpdatePreferences(application).apply {
