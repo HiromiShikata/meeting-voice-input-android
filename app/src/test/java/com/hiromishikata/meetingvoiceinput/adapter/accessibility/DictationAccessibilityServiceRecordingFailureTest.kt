@@ -1,0 +1,126 @@
+package com.hiromishikata.meetingvoiceinput.adapter.accessibility
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.media.AudioRecord
+import android.speech.RecognitionListener
+import android.widget.TextView
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowAudioRecord
+import org.robolectric.shadows.ShadowToast
+
+@RunWith(RobolectricTestRunner::class)
+@Config(shadows = [RecordingFailureAudioRecordShadow::class])
+class DictationAccessibilityServiceRecordingFailureTest {
+    private val originalSpeechSessions = DictationAccessibilityService.speechSessions
+    private lateinit var service: DictationAccessibilityService
+    private var destroyedSessions = 0
+
+    @Before
+    fun setUp() {
+        RecordingFailureAudioRecordShadow.current = RecordingFailureAudioRecordShadow.FailureMode.START_RECORDING
+        DictationAccessibilityService.speechSessions = object : SpeechSessions {
+            override fun isAvailable(context: Context) = true
+            override fun create(context: Context, listener: RecognitionListener) = object : SpeechSession {
+                override fun start(intent: Intent) = Unit
+                override fun finish() = Unit
+                override fun destroy() { destroyedSessions++ }
+            }
+        }
+        service = Robolectric.setupService(DictationAccessibilityService::class.java)
+        service.onServiceConnected()
+        shadowOf(service.application).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        shadowOf(service.application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        service.getSystemService(android.app.NotificationManager::class.java).cancelAll()
+    }
+
+    @After
+    fun tearDown() {
+        runCatching { invoke("stopDictation") }
+        runCatching { service.onDestroy() }
+        DictationAccessibilityService.speechSessions = originalSpeechSessions
+    }
+
+    @Test
+    fun startRecordingFailureReturnsToIdleAndExplainsHowToRetry() {
+        invoke("startDictation")
+
+        assertEquals("🎙", button().text.toString())
+        assertEquals("Cannot start recording. Close other apps using the microphone, then try again.", ShadowToast.getTextOfLatestToast())
+        assertEquals(1, destroyedSessions)
+    }
+
+    @Test
+    fun audioRecordCreationFailureReturnsToIdleAndExplainsHowToRetry() {
+        RecordingFailureAudioRecordShadow.current = RecordingFailureAudioRecordShadow.FailureMode.CREATE_AUDIO_RECORD
+
+        invoke("startDictation")
+
+        assertEquals("🎙", button().text.toString())
+        assertEquals("Cannot start recording. Close other apps using the microphone, then try again.", ShadowToast.getTextOfLatestToast())
+        assertEquals(0, destroyedSessions)
+    }
+
+    @Test
+    fun recordingFailureStopsListeningShowsToastAndKeepsTheFailureNotification() {
+        RecordingFailureAudioRecordShadow.current = RecordingFailureAudioRecordShadow.FailureMode.READ_FAILURE
+
+        invoke("startDictation")
+
+        waitForToast("Recording stopped because the microphone failed.")
+        assertEquals("🎙", button().text.toString())
+        assertNotNull(shadowOf(service.getSystemService(android.app.NotificationManager::class.java)).getNotification(4))
+    }
+
+    private fun button(): TextView = DictationAccessibilityService::class.java.getDeclaredField("button")
+        .apply { isAccessible = true }
+        .get(service) as TextView
+
+    private fun invoke(name: String) {
+        DictationAccessibilityService::class.java.getDeclaredMethod(name).apply { isAccessible = true }.invoke(service)
+    }
+
+    private fun waitForToast(expected: String) {
+        repeat(100) {
+            if (ShadowToast.getTextOfLatestToast() == expected) return
+            Thread.sleep(10)
+        }
+        assertTrue(ShadowToast.getTextOfLatestToast() == expected)
+    }
+}
+
+@org.robolectric.annotation.Implements(AudioRecord::class)
+class RecordingFailureAudioRecordShadow : ShadowAudioRecord() {
+    enum class FailureMode { START_RECORDING, CREATE_AUDIO_RECORD, READ_FAILURE }
+
+    companion object {
+        var current = FailureMode.START_RECORDING
+
+        @JvmStatic
+        @org.robolectric.annotation.Implementation
+        fun getMinBufferSize(sampleRateInHz: Int, channelConfig: Int, audioFormat: Int): Int {
+            if (current == FailureMode.CREATE_AUDIO_RECORD) throw IllegalStateException("recorder unavailable")
+            return 3200
+        }
+    }
+
+    @org.robolectric.annotation.Implementation
+    fun startRecording() {
+        if (current == FailureMode.START_RECORDING) throw IllegalStateException("recording unavailable")
+    }
+
+    @org.robolectric.annotation.Implementation
+    fun read(audioData: ByteArray, offsetInBytes: Int, sizeInBytes: Int): Int =
+        if (current == FailureMode.READ_FAILURE) -1 else 0
+}

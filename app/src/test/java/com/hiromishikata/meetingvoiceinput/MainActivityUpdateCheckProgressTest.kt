@@ -127,7 +127,9 @@ class MainActivityUpdateCheckProgressTest {
     private fun waitForImmediateWork(): WorkInfo {
         repeat(100) {
             shadowOf(Looper.getMainLooper()).idle()
-            val work = WorkManager.getInstance(context).getWorkInfosByTag(UpdateCheckWorker::class.java.name).get().lastOrNull()
+            val work = WorkManager.getInstance(context).getWorkInfosByTag(UpdateCheckWorker::class.java.name).get()
+                .filter { it.periodicityInfo == null }
+                .lastOrNull()
             if (work != null && work.state == WorkInfo.State.ENQUEUED) return work
             Thread.sleep(10)
         }
@@ -137,11 +139,15 @@ class MainActivityUpdateCheckProgressTest {
     private fun waitForWork(expected: (WorkInfo) -> Boolean) {
         repeat(200) {
             shadowOf(Looper.getMainLooper()).idle()
-            val work = WorkManager.getInstance(context).getWorkInfosByTag(UpdateCheckWorker::class.java.name).get().lastOrNull()
+            val work = WorkManager.getInstance(context).getWorkInfosByTag(UpdateCheckWorker::class.java.name).get()
+                .filter { it.periodicityInfo == null }
+                .lastOrNull()
             if (work != null && expected(work)) return
             Thread.sleep(10)
         }
-        assertTrue(expected(WorkManager.getInstance(context).getWorkInfosByTag(UpdateCheckWorker::class.java.name).get().last()))
+        assertTrue(expected(WorkManager.getInstance(context).getWorkInfosByTag(UpdateCheckWorker::class.java.name).get()
+            .filter { it.periodicityInfo == null }
+            .last())
     }
 
     private fun waitForText(scenario: ActivityScenario<MainActivity>, expected: String) {

@@ -1,0 +1,119 @@
+package com.hiromishikata.meetingvoiceinput.adapter.accessibility
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.media.AudioRecord
+import android.os.Looper
+import android.speech.RecognitionListener
+import android.view.MotionEvent
+import android.view.ViewConfiguration
+import android.widget.TextView
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowAudioRecord
+
+@RunWith(RobolectricTestRunner::class)
+@Config(shadows = [TouchAudioRecordShadow::class])
+class DictationAccessibilityServiceTouchTest {
+    private val originalSpeechSessions = DictationAccessibilityService.speechSessions
+    private lateinit var service: DictationAccessibilityService
+
+    @Before
+    fun setUp() {
+        DictationAccessibilityService.speechSessions = object : SpeechSessions {
+            override fun isAvailable(context: Context) = true
+            override fun create(context: Context, listener: RecognitionListener) = object : SpeechSession {
+                override fun start(intent: Intent) = Unit
+                override fun finish() = Unit
+                override fun destroy() = Unit
+            }
+        }
+        service = Robolectric.setupService(DictationAccessibilityService::class.java)
+        service.onServiceConnected()
+        shadowOf(service.application).grantPermissions(Manifest.permission.RECORD_AUDIO)
+    }
+
+    @After
+    fun tearDown() {
+        invoke("stopDictation")
+        runCatching { service.onDestroy() }
+        DictationAccessibilityService.speechSessions = originalSpeechSessions
+    }
+
+    @Test
+    fun movementWithinTouchSlopIsATapWithoutMovingTheButton() {
+        val button = button()
+        val initial = buttonLocation(button)
+        val slop = ViewConfiguration.get(service).scaledTouchSlop
+
+        dispatch(button, MotionEvent.ACTION_DOWN, 100f, 100f)
+        dispatch(button, MotionEvent.ACTION_MOVE, 100f + slop, 100f)
+        dispatch(button, MotionEvent.ACTION_UP, 100f + slop, 100f)
+
+        assertEquals(initial, buttonLocation(button))
+        assertEquals("🎙️", button.text.toString())
+    }
+
+    @Test
+    fun tapWithoutMovementTogglesListening() {
+        val button = button()
+
+        dispatch(button, MotionEvent.ACTION_DOWN, 100f, 100f)
+        dispatch(button, MotionEvent.ACTION_UP, 100f, 100f)
+
+        assertEquals("🎙️", button.text.toString())
+    }
+
+    @Test
+    fun slowMovementThatAccumulatesBeyondTouchSlopMovesWithoutStartingListening() {
+        val button = button()
+        val initial = buttonLocation(button)
+        val slop = ViewConfiguration.get(service).scaledTouchSlop
+
+        dispatch(button, MotionEvent.ACTION_DOWN, 100f, 100f)
+        repeat(slop + 1) { step ->
+            dispatch(button, MotionEvent.ACTION_MOVE, 101f + step, 100f)
+        }
+        dispatch(button, MotionEvent.ACTION_UP, 101f + slop, 100f)
+
+        assertNotEquals(initial, buttonLocation(button))
+        assertEquals("🎙", button.text.toString())
+    }
+
+    private fun button(): TextView = DictationAccessibilityService::class.java.getDeclaredField("button")
+        .apply { isAccessible = true }
+        .get(service) as TextView
+
+    private fun buttonLocation(button: TextView): Pair<Int, Int> {
+        val location = IntArray(2)
+        button.getLocationOnScreen(location)
+        return location[0] to location[1]
+    }
+
+    private fun dispatch(button: TextView, action: Int, rawX: Float, rawY: Float) {
+        button.dispatchTouchEvent(MotionEvent.obtain(0, 0, action, rawX, rawY, 0))
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun invoke(name: String) {
+        DictationAccessibilityService::class.java.getDeclaredMethod(name).apply { isAccessible = true }.invoke(service)
+    }
+}
+
+@org.robolectric.annotation.Implements(AudioRecord::class)
+class TouchAudioRecordShadow : ShadowAudioRecord() {
+    @org.robolectric.annotation.Implementation
+    fun startRecording() = Unit
+
+    @org.robolectric.annotation.Implementation
+    fun read(audioData: ByteArray, offsetInBytes: Int, sizeInBytes: Int): Int = 0
+}
