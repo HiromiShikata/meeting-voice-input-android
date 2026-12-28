@@ -2,6 +2,7 @@ package com.hiromishikata.meetingvoiceinput
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.NetworkInfo
 import android.os.Looper
 import android.view.View
@@ -25,6 +26,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowNetworkInfo
+import org.robolectric.shadows.ShadowNetworkCapabilities
 
 @RunWith(RobolectricTestRunner::class)
 class MainActivityUpdateCheckProgressTest {
@@ -115,6 +117,11 @@ class MainActivityUpdateCheckProgressTest {
         shadowOf(manager).setActiveNetworkInfo(
             if (active) ShadowNetworkInfo.newInstance(NetworkInfo.DetailedState.CONNECTED, 1, 0, true, true) else null,
         )
+        if (active) {
+            val capabilities = ShadowNetworkCapabilities.newInstance()
+            shadowOf(capabilities).addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            shadowOf(manager).setNetworkCapabilities(manager.activeNetwork, capabilities)
+        }
     }
 
     private fun waitForImmediateWork(): WorkInfo {
