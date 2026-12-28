@@ -136,6 +136,7 @@ class UpdateCheckWorkerResultTest {
             UpdatePreferences(context).updateToken = case.token
             shadowOf(notificationManager).setNotificationsEnabled(case.notificationsAllowed)
             shadowOf(context.applicationContext as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+            shadowOf(context.packageManager).setCanRequestPackageInstalls(true)
             case.responses.forEach(server::enqueue)
             val worker = TestListenableWorkerBuilder<UpdateCheckWorker>(context)
                 .setInputData(workDataOf("immediate" to case.isImmediate))

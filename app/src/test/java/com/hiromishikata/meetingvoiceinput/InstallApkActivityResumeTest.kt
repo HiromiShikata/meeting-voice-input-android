@@ -10,6 +10,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
+import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -19,6 +20,11 @@ import org.robolectric.Shadows.shadowOf
 
 @RunWith(RobolectricTestRunner::class)
 class InstallApkActivityResumeTest {
+    @After
+    fun resetInstallPermission() {
+        shadowOf(ApplicationProvider.getApplicationContext<Context>().packageManager).setCanRequestPackageInstalls(false)
+    }
+
     @Test
     fun resumesWhileInstallIsRunningStartOnlyOneInstall() {
         val context = ApplicationProvider.getApplicationContext<Context>()

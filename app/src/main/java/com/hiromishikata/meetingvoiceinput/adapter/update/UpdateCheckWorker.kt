@@ -24,6 +24,8 @@ import com.hiromishikata.meetingvoiceinput.domain.UpdateCheckAction
 import com.hiromishikata.meetingvoiceinput.domain.UpdateCheckPlanner
 import com.hiromishikata.meetingvoiceinput.domain.ImmediateUpdateRetry
 import com.hiromishikata.meetingvoiceinput.domain.ImmediateUpdateRetryPlanner
+import com.hiromishikata.meetingvoiceinput.domain.InstallPermissionAction
+import com.hiromishikata.meetingvoiceinput.domain.InstallPermissionPlanner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -82,8 +84,16 @@ class UpdateCheckWorker(context: Context, parameters: WorkerParameters) : Corout
                 }
                 UpdateCheckAction.DOWNLOAD_AND_NOTIFY -> {
                     val apk = downloadApk(newer.first().release, token)
-                    notifyUpdate(newer.map { it.release }, apk)
-                    recordUpdateCheck("Downloaded ${newer.first().release.tagName}; update notification posted.")
+                    when (InstallPermissionPlanner.plan(applicationContext.packageManager.canRequestPackageInstalls())) {
+                        InstallPermissionAction.INSTALL_NOW -> {
+                            notifyUpdate(newer.map { it.release }, apk)
+                            recordUpdateCheck("Downloaded ${newer.first().release.tagName}; update notification posted.")
+                        }
+                        InstallPermissionAction.REQUEST_UNKNOWN_SOURCES_PERMISSION -> {
+                            Log.w("UpdateCheckWorker", "Installs from this app are not allowed; update notification was not posted")
+                            recordUpdateCheck("Downloaded. Allow installs from this app to install it.")
+                        }
+                    }
                 }
                 UpdateCheckAction.DOWNLOAD_ONLY_NOTIFICATION_DENIED -> {
                     downloadApk(newer.first().release, token)

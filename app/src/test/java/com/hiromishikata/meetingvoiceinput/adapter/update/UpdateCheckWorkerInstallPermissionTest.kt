@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
+import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.workDataOf
@@ -28,6 +29,7 @@ class UpdateCheckWorkerInstallPermissionTest {
 
     @Before
     fun startServer() {
+        clearFileProviderRoots()
         server.start()
         UpdateCheckWorker.releasesUrlProvider = { server.url("/releases").toString() }
     }
@@ -35,7 +37,14 @@ class UpdateCheckWorkerInstallPermissionTest {
     @After
     fun stopServer() {
         UpdateCheckWorker.releasesUrlProvider = defaultReleasesUrl
+        shadowOf(context.packageManager).setCanRequestPackageInstalls(false)
+        clearFileProviderRoots()
         server.shutdown()
+    }
+
+    private fun clearFileProviderRoots() {
+        val roots = FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }
+        (roots.get(null) as MutableMap<*, *>).clear()
     }
 
     @Test

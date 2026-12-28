@@ -18,6 +18,7 @@ import com.hiromishikata.meetingvoiceinput.domain.WriteFailed
 
 class InstallApkActivity : Activity() {
     private var awaitingUnknownSourcesReturn = false
+    private var installStarted = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,6 +44,8 @@ class InstallApkActivity : Activity() {
                     finish()
                     return
                 }
+                if (installStarted) return
+                installStarted = true
                 Thread {
                     val result = PackageInstallSession.install(this, apkUri)
                     runOnUiThread { handleInstallResult(result) }
