@@ -113,6 +113,52 @@ class DictationAccessibilityServiceInsertionFailureTest {
         assertTrue(ShadowLog.getLogsForTag("DictationService").any { it.type == Log.ERROR })
     }
 
+    @Test
+    fun refusedProvisionalInsertionDoesNotDeleteExistingTextBeforeAcceptedFinalText() {
+        val node = node("existing", false)
+        var refuseInsertion = true
+        val setTextValues = mutableListOf<String>()
+        listen(node) { action, arguments ->
+            if (action == AccessibilityNodeInfo.ACTION_SET_TEXT) {
+                setTextValues += arguments.getCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE).toString()
+                !refuseInsertion
+            } else if (action == AccessibilityNodeInfo.ACTION_PASTE) {
+                !refuseInsertion
+            } else {
+                true
+            }
+        }
+        AccessibilityServiceShadow.rootInActiveWindow = node
+        listeners[0].onPartialResults(bundle("provisional"))
+        listeners[0].onEndOfSpeech()
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(2_001))
+        refuseInsertion = false
+        listeners[0].onSegmentResults(bundle("final"))
+
+        assertEquals("finalexisting", setTextValues.last())
+    }
+
+    @Test
+    fun refusedFinalReplacementShowsInputError() {
+        val node = node("existing", false)
+        var refuseReplacement = false
+        listen(node) { action, arguments ->
+            if (action == AccessibilityNodeInfo.ACTION_SET_TEXT) {
+                !refuseReplacement
+            } else {
+                true
+            }
+        }
+        AccessibilityServiceShadow.rootInActiveWindow = node
+        listeners[0].onPartialResults(bundle("provisional"))
+        listeners[0].onEndOfSpeech()
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(2_001))
+        refuseReplacement = true
+        listeners[0].onSegmentResults(bundle("final"))
+
+        assertEquals("Input error", button().text.toString())
+    }
+
     private fun node(text: String, showingHint: Boolean): AccessibilityNodeInfo = AccessibilityNodeInfo.obtain().apply {
         setText(text)
         setShowingHintText(showingHint)
