@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import test from 'node:test';
-import { buildReleaseNotes, releaseNoteItems } from './release-notes.mjs';
+import { buildReleaseNotes, isReleaseNoteMissing, releaseNoteItems } from './release-notes.mjs';
 
 const execFileAsync = promisify(execFile);
 const scriptPath = new URL('./release-notes.mjs', import.meta.url).pathname;
@@ -62,4 +62,30 @@ test('the command prints the release body from a merged pull request file', asyn
   );
   const { stdout } = await execFileAsync(process.execPath, [scriptPath, '2026-12-27T21:29:46Z', inputPath]);
   assert.equal(stdout, '- a user-facing change\n');
+});
+
+test('isReleaseNoteMissing requires a note only for a pull request that changes a released path', () => {
+  const cases = [
+    { files: [{ path: 'app/src/main/java/Example.kt' }], body: '## Summary\n- no note', expected: true },
+    { files: [{ path: 'app/src/main/java/Example.kt' }], body: '## Release note\n- has a note', expected: false },
+    { files: [{ path: 'README.md' }], body: '## Summary\n- no note', expected: false },
+  ];
+  cases.forEach(({ files, body, expected }) => assert.equal(isReleaseNoteMissing({ files, body }), expected));
+});
+
+test('the check command exits 1 without a release note on a released path and 0 otherwise', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'release-note-check-test-'));
+  const cases = [
+    { name: 'missing', body: '## Summary\n- no note', expectedCode: 1 },
+    { name: 'present', body: '## Release note\n- user-facing change', expectedCode: 0 },
+  ];
+  for (const { name, body, expectedCode } of cases) {
+    const inputPath = join(directory, `${name}.json`);
+    await writeFile(inputPath, JSON.stringify({ files: [{ path: 'app/build.gradle.kts' }], body }));
+    const code = await execFileAsync(process.execPath, [scriptPath, '--check-pull-request', inputPath]).then(
+      () => 0,
+      (error) => error.code,
+    );
+    assert.equal(code, expectedCode, name);
+  }
 });
