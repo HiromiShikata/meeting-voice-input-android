@@ -290,8 +290,6 @@ class DictationAccessibilityService : AccessibilityService() {
 
     private fun insertText(inserted: String): InsertionMethod {
         if (!TextInsertionGuard.shouldInsert(inserted)) {
-            Log.e(TAG, "dictation: insertion failed (SET_TEXT and PASTE both refused)")
-            button?.text = "Input error"
             return InsertionMethod.FAILED
         }
         val node = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
