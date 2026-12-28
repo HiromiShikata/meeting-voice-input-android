@@ -60,7 +60,7 @@ class DictationInsertionTest {
     }
 
     @Test
-    fun insertsDictationAtTheExistingCursor() {
+    fun insertsDictationAtTheEndOfExistingContent() {
         val node = node("hello", showingHint = false, selectionStart = 2, selectionEnd = 2)
         val setTextValues = mutableListOf<String>()
         val selectionValues = mutableListOf<Int>()
@@ -82,8 +82,8 @@ class DictationInsertionTest {
 
         val setTextArgs = actionArguments(node, AccessibilityNodeInfo.ACTION_SET_TEXT)
         val selectionArgs = actionArguments(node, AccessibilityNodeInfo.ACTION_SET_SELECTION)
-        assertEquals("heXllo", setTextArgs.getCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE).toString())
-        assertEquals(3, selectionArgs.getInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT))
+        assertEquals("helloX", setTextArgs.getCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE).toString())
+        assertEquals(6, selectionArgs.getInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT))
     }
 
     @Test

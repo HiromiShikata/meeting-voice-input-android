@@ -4,9 +4,11 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.SpeechRecognizer
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -60,10 +62,12 @@ class DictationPendingPartialTest {
     private fun insertionAttempts() = ShadowLog.getLogsForTag("DictationService").count { it.msg.contains("no focused editable field") }
 
     @Test
-    fun stoppingWithAPendingPartialAttemptsToInsertIt() {
+    fun stoppingWithAPendingPartialWaitsForTerminalResult() {
         partial("Today")
         invoke("stopDictation")
-        assertTrue(insertionAttempts() == 1)
+        assertEquals(0, insertionAttempts())
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(10_001))
+        assertEquals(1, insertionAttempts())
     }
 
     @Test
