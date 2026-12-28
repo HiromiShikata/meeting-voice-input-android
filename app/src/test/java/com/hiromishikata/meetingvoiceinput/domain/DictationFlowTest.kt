@@ -154,15 +154,29 @@ class DictationFlowTest {
         flow.partial(1, "the meeting")
         flow.endOfSpeech(1)
 
-        val insertedTexts = mutableListOf<String>()
-        flow.segmentTimeout(1).forEach { action ->
-            if (action is DictationAction.Insert) insertedTexts += action.text
-        }
-        flow.segment(1, "the meeting is today").forEach { action ->
-            if (action is DictationAction.Insert) insertedTexts += action.text
+        val field = mutableListOf<String>()
+        var segmentTimeoutText: String? = null
+        fun apply(actions: List<DictationAction>) {
+            actions.forEach { action ->
+                if (action is DictationAction.Insert) {
+                    if (action.replacePending) {
+                        field[field.lastIndex] = action.text
+                    } else {
+                        field += action.text
+                    }
+                }
+            }
         }
 
-        assertEquals(listOf("the meeting is today"), insertedTexts)
+        val segmentTimeoutActions = flow.segmentTimeout(1)
+        segmentTimeoutActions.forEach { action ->
+            if (action is DictationAction.Insert) segmentTimeoutText = action.text
+        }
+        apply(segmentTimeoutActions)
+        apply(flow.segment(1, "the meeting is today"))
+
+        assertEquals("the meeting", segmentTimeoutText)
+        assertEquals(listOf("the meeting is today"), field)
     }
 
     @Test
