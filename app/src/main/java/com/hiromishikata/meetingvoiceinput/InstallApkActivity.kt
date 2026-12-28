@@ -7,6 +7,7 @@ import com.hiromishikata.meetingvoiceinput.adapter.update.PackageInstallSession
 import com.hiromishikata.meetingvoiceinput.adapter.update.InstallFailureNotifier
 import com.hiromishikata.meetingvoiceinput.adapter.update.UpdateInstallIntents
 import com.hiromishikata.meetingvoiceinput.adapter.update.UpdateScheduler
+import com.hiromishikata.meetingvoiceinput.domain.ApkInstallResult
 import com.hiromishikata.meetingvoiceinput.domain.ApkStreamMissing
 import com.hiromishikata.meetingvoiceinput.domain.InstallActivityAction
 import com.hiromishikata.meetingvoiceinput.domain.InstallActivityPlanner
@@ -17,6 +18,7 @@ import com.hiromishikata.meetingvoiceinput.domain.WriteFailed
 
 class InstallApkActivity : Activity() {
     private var awaitingUnknownSourcesReturn = false
+    private var installStarted = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -42,25 +44,33 @@ class InstallApkActivity : Activity() {
                     finish()
                     return
                 }
-                val result = PackageInstallSession.install(this, apkUri)
-                when (InstallResultPlanner.plan(result)) {
-                    InstallResultAction.NONE -> Unit
-                    InstallResultAction.LOG_MISSING_APK_AND_RESCHEDULE_UPDATE -> when (result) {
-                        is ApkStreamMissing -> {
-                            Log.e(TAG, "APK is missing: ${result.reason}")
-                            UpdateScheduler.scheduleImmediateCheck(this)
-                        }
-                        else -> Unit
-                    }
-                    InstallResultAction.LOG_WRITE_FAILURE -> when (result) {
-                        is WriteFailed -> Log.e(TAG, "APK install could not start: ${result.reason}")
-                        else -> Unit
-                    }
-                }
-                if (InstallFailureNotificationPlanner.shouldNotify(result)) InstallFailureNotifier.show(this)
-                finish()
+                if (installStarted) return
+                installStarted = true
+                Thread {
+                    val result = PackageInstallSession.install(this, apkUri)
+                    runOnUiThread { handleInstallResult(result) }
+                }.start()
             }
         }
+    }
+
+    private fun handleInstallResult(result: ApkInstallResult) {
+        when (InstallResultPlanner.plan(result)) {
+            InstallResultAction.NONE -> Unit
+            InstallResultAction.LOG_MISSING_APK_AND_RESCHEDULE_UPDATE -> when (result) {
+                is ApkStreamMissing -> {
+                    Log.e(TAG, "APK is missing: ${result.reason}")
+                    UpdateScheduler.scheduleImmediateCheck(this)
+                }
+                else -> Unit
+            }
+            InstallResultAction.LOG_WRITE_FAILURE -> when (result) {
+                is WriteFailed -> Log.e(TAG, "APK install could not start: ${result.reason}")
+                else -> Unit
+            }
+        }
+        if (InstallFailureNotificationPlanner.shouldNotify(result)) InstallFailureNotifier.show(this)
+        finish()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
