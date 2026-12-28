@@ -26,6 +26,7 @@ jobs:
           builds='[{"name":"v21","ref":"refs/tags/v21"}'
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/fix/dictation-no-lost-audio" --jq .ref >/dev/null; then
             builds="$builds,{\"name\":\"fix\",\"ref\":\"refs/heads/fix/dictation-no-lost-audio\"}"
+            builds="$builds,{\"name\":\"fix-noseg\",\"ref\":\"refs/heads/fix/dictation-no-lost-audio\",\"noseg\":true}"
           fi
           if [ "${latest#v}" -gt 21 ]; then
             builds="$builds,{\"name\":\"$latest\",\"ref\":\"refs/tags/$latest\"}"
@@ -57,6 +58,7 @@ jobs:
       - name: Build the app with the file microphone
         env:
           REF: ${{ matrix.build.ref }}
+          NOSEG: ${{ matrix.build.noseg }}
         run: |
           build() { ./gradlew --no-daemon --init-script scripts/maven-central-mirror.init.gradle "$@"; }
           build :fake-meeting:assembleDebug
@@ -64,6 +66,11 @@ jobs:
           git fetch -q --depth 1 origin "$REF"
           git worktree add -q "$RUNNER_TEMP/src" FETCH_HEAD
           git -C "$RUNNER_TEMP/src" rev-parse HEAD | tee source-commit.txt
+          if [ "$NOSEG" = "true" ]; then
+            service="$RUNNER_TEMP/src/app/src/main/java/com/hiromishikata/meetingvoiceinput/adapter/accessibility/DictationAccessibilityService.kt"
+            grep -q EXTRA_SEGMENTED_SESSION "$service"
+            sed -i '/EXTRA_SEGMENTED_SESSION/d' "$service"
+          fi
           python3 scripts/probe/patch_mic.py "$RUNNER_TEMP/src" speech/speech.pcm
           (cd "$RUNNER_TEMP/src" && build :app:assembleDebug)
           cp "$RUNNER_TEMP/src/app/build/outputs/apk/debug/app-debug.apk" "${{ matrix.build.name }}.apk"
@@ -83,6 +90,21 @@ jobs:
             source-commit.txt
             speech/sentence.b64
             speech/speech.pcm
+  regression-row:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with: { distribution: temurin, java-version: '27' }
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Run the repeated-utterance row against the unfixed code
+        run: bash scripts/probe/regression_row.sh
   probe:
     needs: [plan, build]
     if: ${{ !cancelled() && needs.plan.result == 'success' }}
