@@ -3,6 +3,7 @@ package com.hiromishikata.meetingvoiceinput.adapter.accessibility
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
@@ -57,6 +58,9 @@ class DictationAccessibilityService : AccessibilityService() {
         val params = WindowManager.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.CENTER_VERTICAL or Gravity.END }
         button = TextView(this).apply {
             text = "🎙"; textSize = 24f; setPadding(24, 12, 24, 12)
+            addOnLayoutChangeListener { view, left, top, right, bottom, _, _, _, _ ->
+                view.systemGestureExclusionRects = listOf(Rect(0, 0, right - left, bottom - top))
+            }
             var initialButtonX = params.x
             var initialButtonY = params.y
             setOnTouchListener { _, event ->
@@ -88,7 +92,7 @@ class DictationAccessibilityService : AccessibilityService() {
             speechSessions.isAvailable(this),
         )
         if (start != DictationStart.START) { showStartProblem(start); return }
-        active = true; button?.text = "🎙️"; startRecognition()
+        active = true; button?.text = "🔴"; startRecognition()
     }
     private fun showStartProblem(start: DictationStart) {
         button?.text = DictationStartMessages.buttonLabel(start)
@@ -121,9 +125,9 @@ class DictationAccessibilityService : AccessibilityService() {
         }
         pipe = currentPipe
         try {
+            recognition = speechSessions.create(this, DictationRecognitionListener(this) { text, final -> if (final) { insertText(partialText.takeForFinal(text)); scheduleRestart(300) } else { partialText.update(text); button?.text = text.ifBlank { "🔴" } } }).also { it.start(IntentBuilder.intent(currentPipe.readEnd)) }
             val currentRecorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT) * 2)
             recorder = currentRecorder
-            recognition = speechSessions.create(this, DictationRecognitionListener(this) { text, final -> if (final) { insertText(partialText.takeForFinal(text)); scheduleRestart(300) } else { partialText.update(text); button?.text = text.ifBlank { "🎙️" } } }).also { it.start(IntentBuilder.intent(currentPipe.readEnd)) }
             currentRecorder.startRecording()
             lateinit var currentLoop: RecordingLoop
             currentLoop = RecordingLoop({ buffer -> currentRecorder.read(buffer, 0, buffer.size) }, currentPipe.openOutput()) { error ->

@@ -11,8 +11,8 @@ object DictationStartPlanner {
 }
 
 object DictationStartMessages {
-    const val RECORDING_START_FAILURE = "Cannot start recording. Close other apps using the microphone, then try again."
-    const val RECORDING_FAILURE = "Recording stopped because the microphone failed."
+    const val RECORDING_START_FAILURE = "Cannot record. Close other apps using the mic, then retry."
+    const val RECORDING_FAILURE = "Recording stopped: the microphone failed."
 
     fun buttonLabel(start: DictationStart): String = when (start) {
         DictationStart.START -> "🎙"
@@ -22,7 +22,7 @@ object DictationStartMessages {
 
     fun explanation(start: DictationStart): String = when (start) {
         DictationStart.START -> ""
-        DictationStart.MICROPHONE_NOT_ALLOWED -> "Voice input did not start: microphone permission is not allowed. Open Meeting Voice Input and tap the permission button."
-        DictationStart.RECOGNIZER_UNAVAILABLE -> "Voice input did not start: this device has no speech recognition service available."
+        DictationStart.MICROPHONE_NOT_ALLOWED -> "Microphone not allowed. Allow it in Meeting Voice Input."
+        DictationStart.RECOGNIZER_UNAVAILABLE -> "No speech recognition service on this device."
     }
 }
