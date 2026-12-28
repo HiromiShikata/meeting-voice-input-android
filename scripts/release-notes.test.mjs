@@ -27,16 +27,25 @@ test('releaseNoteItems reads only the bullets of the Release note section', () =
 test('buildReleaseNotes lists the notes of pull requests merged after the previous release, oldest first', () => {
   const previous = '2026-12-27T21:29:46Z';
   const pullRequests = [
-    { number: 15, mergedAt: '2026-12-27T20:00:00Z', body: '## Release note\n- before the previous release' },
-    { number: 17, mergedAt: '2026-12-28T09:00:00Z', body: '## Release note\n- newer change' },
-    { number: 16, mergedAt: '2026-12-28T08:00:00Z', body: '## Release note\n- older change\n- second item' },
+    { number: 15, mergedAt: '2026-12-27T20:00:00Z', files: [{ path: 'app/src/main/java/Example.kt' }], body: '## Release note\n- before the previous release' },
+    { number: 17, mergedAt: '2026-12-28T09:00:00Z', files: [{ path: 'app/src/main/java/Example.kt' }], body: '## Release note\n- newer change' },
+    { number: 16, mergedAt: '2026-12-28T08:00:00Z', files: [{ path: 'app/src/main/java/Example.kt' }], body: '## Release note\n- older change\n- second item' },
   ];
   assert.equal(buildReleaseNotes(previous, pullRequests), '- older change\n- second item\n- newer change\n');
 });
 
 test('buildReleaseNotes rejects a merged pull request without a release note', () => {
-  const pullRequests = [{ number: 18, mergedAt: '2026-12-28T10:00:00Z', body: '## Summary\n- no note' }];
+  const pullRequests = [{ number: 18, mergedAt: '2026-12-28T10:00:00Z', files: [{ path: 'app/src/main/java/Example.kt' }], body: '## Summary\n- no note' }];
   assert.throws(() => buildReleaseNotes('2026-12-27T21:29:46Z', pullRequests), /pull request #18 has no "## Release note" bullets/);
+});
+
+test('buildReleaseNotes skips pull requests that do not change a released path, with or without a note', () => {
+  const previous = '2026-12-27T21:29:46Z';
+  const pullRequests = [
+    { number: 19, mergedAt: '2026-12-28T11:00:00Z', files: [{ path: 'README.md' }], body: '## Summary\n- docs only' },
+    { number: 20, mergedAt: '2026-12-28T12:00:00Z', files: [{ path: 'scripts/release-notes.mjs' }, { path: 'app/build.gradle.kts' }], body: '## Release note\n- kept change' },
+  ];
+  assert.equal(buildReleaseNotes(previous, pullRequests), '- kept change\n');
 });
 
 test('buildReleaseNotes rejects an invalid previous release date and an empty result', () => {
@@ -49,7 +58,7 @@ test('the command prints the release body from a merged pull request file', asyn
   const inputPath = join(directory, 'merged.json');
   await writeFile(
     inputPath,
-    JSON.stringify([{ number: 16, mergedAt: '2026-12-28T08:00:00Z', body: '## Release note\n- a user-facing change' }]),
+    JSON.stringify([{ number: 16, mergedAt: '2026-12-28T08:00:00Z', files: [{ path: 'app/src/main/java/Example.kt' }], body: '## Release note\n- a user-facing change' }]),
   );
   const { stdout } = await execFileAsync(process.execPath, [scriptPath, '2026-12-27T21:29:46Z', inputPath]);
   assert.equal(stdout, '- a user-facing change\n');

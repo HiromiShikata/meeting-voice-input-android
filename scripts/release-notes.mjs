@@ -11,11 +11,14 @@ export function releaseNoteItems(body) {
     .map((line) => line.slice(2).trim());
 }
 
+const releasedPath = /^(app\/|verification\/|gradle\/|gradlew(\.bat)?$|build\.gradle\.kts$|settings\.gradle\.kts$|gradle\.properties$|\.github\/workflows\/release\.yml$)/;
+
 export function buildReleaseNotes(previousPublishedAt, pullRequests) {
   const since = Date.parse(previousPublishedAt);
   if (Number.isNaN(since)) throw new Error(`invalid previous release date: ${previousPublishedAt}`);
   const merged = pullRequests
     .filter((pullRequest) => Date.parse(pullRequest.mergedAt) > since)
+    .filter((pullRequest) => pullRequest.files.some((file) => releasedPath.test(file.path)))
     .sort((a, b) => Date.parse(a.mergedAt) - Date.parse(b.mergedAt));
   const bullets = merged.flatMap((pullRequest) => {
     const items = releaseNoteItems(pullRequest.body);
