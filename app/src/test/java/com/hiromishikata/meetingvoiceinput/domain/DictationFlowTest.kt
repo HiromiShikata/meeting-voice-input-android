@@ -128,6 +128,44 @@ class DictationFlowTest {
     }
 
     @Test
+    fun insertsTwoConsecutiveIdenticalUtterancesExactlyOnceEach() {
+        val flow = DictationFlow()
+        flow.start()
+        val insertedTexts = mutableListOf<String>()
+
+        flow.partial(1, "yes")
+        flow.endOfSpeech(1)
+        flow.beginningOfSpeech(1).forEach { action ->
+            if (action is DictationAction.Insert) insertedTexts += action.text
+        }
+        flow.partial(1, "yes")
+        flow.endOfSpeech(1)
+        flow.segmentTimeout(1).forEach { action ->
+            if (action is DictationAction.Insert) insertedTexts += action.text
+        }
+
+        assertEquals(listOf("yes", "yes"), insertedTexts)
+    }
+
+    @Test
+    fun lateSegmentReplacesThePartialInsertedByTheSegmentTimeout() {
+        val flow = DictationFlow()
+        flow.start()
+        flow.partial(1, "the meeting")
+        flow.endOfSpeech(1)
+
+        val insertedTexts = mutableListOf<String>()
+        flow.segmentTimeout(1).forEach { action ->
+            if (action is DictationAction.Insert) insertedTexts += action.text
+        }
+        flow.segment(1, "the meeting is today").forEach { action ->
+            if (action is DictationAction.Insert) insertedTexts += action.text
+        }
+
+        assertEquals(listOf("the meeting is today"), insertedTexts)
+    }
+
+    @Test
     fun ignoresSegmentTimeoutAfterARealSegment() {
         val flow = DictationFlow()
         flow.start()

@@ -66,7 +66,7 @@ class DictationPendingPartialTest {
         partial("Today")
         invoke("stopDictation")
         assertEquals(0, insertionAttempts())
-        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(10_001))
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(2_001))
         assertEquals(1, insertionAttempts())
     }
 
