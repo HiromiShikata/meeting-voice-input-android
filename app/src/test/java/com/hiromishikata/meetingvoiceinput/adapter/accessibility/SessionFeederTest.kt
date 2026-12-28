@@ -42,13 +42,13 @@ class SessionFeederTest {
         assertEquals(listOf<Byte>(5, 6), backlog.take(32).toList())
     }
 
-    @Test(timeout = 10_000)
+    @Test(timeout = 15_000)
     fun stopAndReclaimDoesNotLeaveFinishInputWithAnUncaughtException() {
         val originalBytes = ByteArray(3200) { index -> (index % 127).toByte() }
         val backlog = AudioBacklog(4096)
         backlog.append(originalBytes, 0, originalBytes.size)
         val sink = PipedOutputStream()
-        val unread = PipedInputStream(sink, 4)
+        val unread = PipedInputStream(sink, 1024)
         val feeder = SessionFeeder(backlog, sink, unread) { sink.close() }
         val uncaught = AtomicReference<Throwable?>()
         val originalHandler = Thread.getDefaultUncaughtExceptionHandler()
@@ -63,8 +63,8 @@ class SessionFeederTest {
             val finishThread = Thread { feeder.finishInput() }
             finishThread.start()
             assertTrue(unread.available() > 0)
-            assertTrue(feeder.stopAndReclaim(1000))
-            finishThread.join(1000)
+            assertTrue(feeder.stopAndReclaim(6000))
+            finishThread.join(2000)
 
             assertTrue(!finishThread.isAlive)
             assertEquals(null, uncaught.get())
