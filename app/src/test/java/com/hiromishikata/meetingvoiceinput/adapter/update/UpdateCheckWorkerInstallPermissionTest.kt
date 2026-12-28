@@ -53,8 +53,8 @@ class UpdateCheckWorkerInstallPermissionTest {
         val cases = listOf(
             InstallPermissionCase(
                 canRequestPackageInstalls = false,
-                expectedNotificationCount = 0,
-                expectedResult = "Downloaded. Allow installs from this app to install it.",
+                expectedNotificationCount = 1,
+                expectedResult = "Downloaded v$newerVersionCode; update notification posted. Allow installs from this app to install it.",
             ),
             InstallPermissionCase(
                 canRequestPackageInstalls = true,
