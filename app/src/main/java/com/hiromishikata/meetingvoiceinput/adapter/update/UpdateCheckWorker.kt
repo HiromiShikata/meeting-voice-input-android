@@ -49,13 +49,21 @@ class UpdateCheckWorker(context: Context, parameters: WorkerParameters) : Corout
                 when (ReleaseResponsePlanner.plan(response.code, UpdateAuthorization.headerValue(token) != null, isImmediate)) {
                     ReleaseResponseAction.RETRY_LATER -> {
                         Log.w("UpdateCheckWorker", "Anonymous update check was rate limited: ${response.code}")
+                        val rateLimited = "Failed: GitHub rate limited the check (HTTP ${response.code})."
                         when (ImmediateUpdateRetryPlanner.plan(isImmediateRequest = isImmediate, failedWithNetworkError = true, previousAttempts = runAttemptCount)) {
-                            ImmediateUpdateRetry.RETRY -> return@withContext Result.retry()
-                            ImmediateUpdateRetry.GIVE_UP -> return@withContext Result.failure()
+                            ImmediateUpdateRetry.RETRY -> {
+                                recordUpdateCheck("$rateLimited Retrying.")
+                                return@withContext Result.retry()
+                            }
+                            ImmediateUpdateRetry.GIVE_UP -> {
+                                recordUpdateCheck(rateLimited)
+                                return@withContext Result.failure()
+                            }
                         }
                     }
                     ReleaseResponseAction.SHOW_REJECTED_TOKEN -> {
                         Log.w("UpdateCheckWorker", "GitHub rejected the update token: ${response.code}")
+                        recordUpdateCheck("Failed: GitHub rejected the update token.")
                         notifyTokenProblem(UpdateTokenNotice.INVALID)
                         return@withContext Result.success()
                     }
@@ -69,35 +77,49 @@ class UpdateCheckWorker(context: Context, parameters: WorkerParameters) : Corout
                 .getPackageInfo(applicationContext.packageName, 0).longVersionCode.toInt()
             val newer = ReleaseNotes.newerThan(installed, releases).map { release -> ReleaseWithAsset(release, release.assetUrl) }
             when (UpdateCheckPlanner.plan(newer, NotificationManagerCompat.from(applicationContext).areNotificationsEnabled())) {
-                UpdateCheckAction.NONE -> Unit
+                UpdateCheckAction.NONE -> {
+                    recordUpdateCheck("Up to date. Latest release: ${releases.maxByOrNull { it.versionCode }?.tagName ?: "none"}.")
+                }
                 UpdateCheckAction.DOWNLOAD_AND_NOTIFY -> {
                     val apk = downloadApk(newer.first().release, token)
                     notifyUpdate(newer.map { it.release }, apk)
+                    recordUpdateCheck("Downloaded ${newer.first().release.tagName}; update notification posted.")
                 }
                 UpdateCheckAction.DOWNLOAD_ONLY_NOTIFICATION_DENIED -> {
                     downloadApk(newer.first().release, token)
                     Log.w("UpdateCheckWorker", "Notification permission is not granted; update notification was not posted")
+                    recordUpdateCheck("Downloaded ${newer.first().release.tagName}; not notified because notifications are not allowed.")
                 }
             }
             Result.success()
         } catch (error: JSONException) {
             Log.e("UpdateCheckWorker", "Update check failed: ${error.message ?: "invalid release response"}")
+            recordUpdateCheck("Failed: GitHub returned an invalid release response.")
             Result.failure()
         } catch (error: IOException) {
             when (ImmediateUpdateRetryPlanner.plan(isImmediateRequest = isImmediate, failedWithNetworkError = true, previousAttempts = runAttemptCount)) {
                 ImmediateUpdateRetry.RETRY -> {
                     Log.w("UpdateCheckWorker", "Update check retrying after network error (attempt $runAttemptCount)")
+                    recordUpdateCheck("Network error; retrying.")
                     Result.retry()
                 }
                 ImmediateUpdateRetry.GIVE_UP -> {
                     Log.e("UpdateCheckWorker", "Update check failed: ${error.message ?: "I/O error"}")
+                    recordUpdateCheck("Failed: network error (${error.message ?: "I/O error"}).")
                     Result.failure()
                 }
             }
         } catch (error: Exception) {
             Log.e("UpdateCheckWorker", "Update check failed: ${error.message ?: error::class.simpleName}")
+            recordUpdateCheck("Failed: ${error.message ?: error::class.simpleName}.")
             Result.failure()
         }
+    }
+
+    private fun recordUpdateCheck(result: String) {
+        val preferences = UpdatePreferences(applicationContext)
+        preferences.lastUpdateCheckMillis = System.currentTimeMillis()
+        preferences.lastUpdateCheckResult = result
     }
 
     private fun downloadApk(release: ReleaseInfo, token: String): File {

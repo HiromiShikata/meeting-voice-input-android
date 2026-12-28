@@ -10,6 +10,7 @@ import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.hiromishikata.meetingvoiceinput.adapter.storage.UpdatePreferences
 import com.hiromishikata.meetingvoiceinput.domain.DailyUpdateSchedule
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 object UpdateScheduler {
@@ -28,12 +29,13 @@ object UpdateScheduler {
         preferences.scheduledUpdateCheckTimeUtc = updateCheckTimeUtc
     }
 
-    fun scheduleImmediateCheck(context: Context) {
+    fun scheduleImmediateCheck(context: Context): UUID {
         val request = OneTimeWorkRequestBuilder<UpdateCheckWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setBackoffCriteria(androidx.work.BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .setInputData(workDataOf("immediate" to true))
             .build()
         WorkManager.getInstance(context).enqueue(request)
+        return request.id
     }
 }

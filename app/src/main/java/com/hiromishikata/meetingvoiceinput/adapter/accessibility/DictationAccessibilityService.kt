@@ -22,6 +22,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.TextView
+import android.widget.Toast
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.hiromishikata.meetingvoiceinput.domain.TextInsertion
@@ -30,6 +31,9 @@ import com.hiromishikata.meetingvoiceinput.domain.RecognitionRestartPolicy
 import com.hiromishikata.meetingvoiceinput.domain.PartialTextBuffer
 import com.hiromishikata.meetingvoiceinput.domain.InsertionMethod
 import com.hiromishikata.meetingvoiceinput.domain.InsertionMethodPlanner
+import com.hiromishikata.meetingvoiceinput.domain.DictationStart
+import com.hiromishikata.meetingvoiceinput.domain.DictationStartMessages
+import com.hiromishikata.meetingvoiceinput.domain.DictationStartPlanner
 import com.hiromishikata.meetingvoiceinput.domain.RecordingStart
 import com.hiromishikata.meetingvoiceinput.domain.RecordingStartPlanner
 import java.io.FileInputStream
@@ -68,7 +72,19 @@ class DictationAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
     override fun onInterrupt() { stopDictation() }
     override fun onDestroy() { stopDictation(); button?.let { getSystemService(WindowManager::class.java).removeView(it) }; super.onDestroy() }
-    private fun startDictation() { active = true; button?.text = "🎙️"; startRecognition() }
+    private fun startDictation() {
+        val start = DictationStartPlanner.plan(
+            checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED,
+            speechSessions.isAvailable(this),
+        )
+        if (start != DictationStart.START) { showStartProblem(start); return }
+        active = true; button?.text = "🎙️"; startRecognition()
+    }
+    private fun showStartProblem(start: DictationStart) {
+        button?.text = DictationStartMessages.buttonLabel(start)
+        Toast.makeText(this, DictationStartMessages.explanation(start), Toast.LENGTH_LONG).show()
+        handler.postDelayed({ if (!active) button?.text = "🎙" }, START_PROBLEM_LABEL_MILLIS)
+    }
     private fun stopDictation() { active = false; restartScheduled = false; stopRecognitionSession(); insertText(partialText.takeOnStop()); handler.removeCallbacksAndMessages(null); button?.text = "🎙" }
     private fun scheduleRestart(delayMillis: Long) {
         if (RecognitionRestartPolicy.shouldStartNewSession(active, restartScheduled)) {
@@ -168,5 +184,5 @@ class DictationAccessibilityService : AccessibilityService() {
     }
     private object IntentBuilder { fun intent(read: ParcelFileDescriptor) = android.content.Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply { putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, read); putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, 16000); putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1); putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT); putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ja-JP"); putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true) } }
     private class DictationRecognitionListener(private val service: DictationAccessibilityService, private val result: (String, Boolean) -> Unit) : android.speech.RecognitionListener { override fun onResults(results: Bundle?) { Log.i("DictationService", "final results: count=${results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.size}"); result(results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty(), true) }; override fun onPartialResults(results: Bundle?) { Log.i("DictationService", "partial results: length=${results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.length}"); result(results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty(), false) }; override fun onError(error: Int) { Log.e("DictationService", "Recognition error: $error"); service.insertText(service.partialText.takeOnStop()); service.button?.text = "Error"; service.scheduleRestart(500) }; override fun onEndOfSpeech() { Log.i("DictationService", "end of speech"); service.recognition?.finish() }; override fun onReadyForSpeech(params: Bundle?) { Log.i("DictationService", "ready for speech") }; override fun onBeginningOfSpeech() { Log.i("DictationService", "beginning of speech") }; override fun onRmsChanged(rmsdB: Float) {}; override fun onBufferReceived(buffer: ByteArray?) {}; override fun onEvent(eventType: Int, params: Bundle?) {} }
-    companion object { private const val WRAP_CONTENT = -2; private const val RECORDING_THREAD_JOIN_MILLIS = 2000L; var speechSessions: SpeechSessions = AndroidSpeechSessions }
+    companion object { private const val WRAP_CONTENT = -2; private const val RECORDING_THREAD_JOIN_MILLIS = 2000L; private const val START_PROBLEM_LABEL_MILLIS = 4000L; var speechSessions: SpeechSessions = AndroidSpeechSessions }
 }
