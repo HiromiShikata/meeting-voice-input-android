@@ -127,7 +127,13 @@ scenario_fresh() {
   adb uninstall "$PKG" >>"$LOG" 2>&1
   curl -sfL -o "$OUT/latest.apk" "https://github.com/$REPO/releases/latest/download/meeting-voice-input.apk" || { fail "download latest"; return; }
   # Installed through the package installer UI so that the restricted setting applies.
-  adb push "$OUT/latest.apk" /sdcard/Download/meeting-voice-input.apk >>"$LOG" 2>&1
+  # Shared storage may refuse writes for a while after boot.
+  local pushed=1
+  for _ in $(seq 12); do
+    adb push "$OUT/latest.apk" /sdcard/Download/meeting-voice-input.apk >>"$LOG" 2>&1 && { pushed=0; break; }
+    sleep 5
+  done
+  [ "$pushed" = 0 ] || { fail "could not copy the latest release to Downloads"; rm -f "$OUT/latest.apk"; return; }
   rm -f "$OUT/latest.apk"
   adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/meeting-voice-input.apk >>"$LOG" 2>&1
   adb shell am start -W -a android.intent.action.VIEW_DOWNLOADS >>"$LOG" 2>&1
