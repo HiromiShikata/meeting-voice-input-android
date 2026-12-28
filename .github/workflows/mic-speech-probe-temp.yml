@@ -105,6 +105,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
       - name: Run the repeated-utterance row against the unfixed code
         run: bash scripts/probe/regression_row.sh
+      - name: Run the user-edit tests against the unfixed code
+        run: bash scripts/probe/user_edit_red.sh
   probe:
     needs: [plan, build]
     if: ${{ !cancelled() && needs.plan.result == 'success' }}
