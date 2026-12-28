@@ -12,7 +12,8 @@ for line in sys.stdin.buffer:
     print(line.decode("utf-8","replace").rstrip("\n").encode("unicode_escape").decode(), flush=True)' | tee "$OUT/log.txt") 2>&1
 tap_button() {
   local waited=0
-  until frame=$(adb shell dumpsys window windows | tr -d '\r' | python3 "$HERE/../emulator/overlay_frame.py" "$PKG"); do
+  until frame=$(adb shell dumpsys window windows | tr -d '\r' | python3 "$HERE/../emulator/overlay_frame.py" "$PKG") &&
+    read -r X1 Y1 X2 Y2 <<< "$frame" && [ "$X2" -gt "$X1" ] && [ "$Y2" -gt "$Y1" ]; do
     if [ "$waited" -ge 30 ]; then echo "BUTTON NOT SHOWN after ${waited}s"; exit 1; fi
     sleep 1
     waited=$((waited + 1))
