@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.media.AudioRecord
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.widget.TextView
 import org.junit.After
@@ -93,6 +94,7 @@ class DictationAccessibilityServiceRecordingFailureTest {
 
     private fun waitForToast(expected: String) {
         repeat(100) {
+            shadowOf(Looper.getMainLooper()).idle()
             if (ShadowToast.getTextOfLatestToast() == expected) return
             Thread.sleep(10)
         }
