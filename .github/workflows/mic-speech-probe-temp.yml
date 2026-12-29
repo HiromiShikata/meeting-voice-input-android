@@ -107,6 +107,8 @@ jobs:
         run: bash scripts/probe/regression_row.sh
       - name: Run the user-edit tests against the unfixed code
         run: bash scripts/probe/user_edit_red.sh
+      - name: Run the error-replay test against the unfixed code
+        run: bash scripts/probe/replay_red.sh
   probe:
     needs: [plan, build]
     if: ${{ !cancelled() && needs.plan.result == 'success' }}
