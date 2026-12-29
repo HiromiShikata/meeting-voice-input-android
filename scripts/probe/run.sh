@@ -32,7 +32,7 @@ adb shell pm grant "$PKG" android.permission.RECORD_AUDIO
 adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS
 adb shell pm grant "$FAKE" android.permission.RECORD_AUDIO
 adb logcat -G 16M
-sleep 20
+sleep 60
 escape() {
   python3 -c 'import sys
 for line in sys.stdin.buffer:
@@ -88,6 +88,7 @@ for run in $runs; do
   sleep 2
   field
   echo "recognition errors=$(grep -c 'Recognition error' "$RAW")"
+  echo "discarded_audio_ms=$(sed -n 's/.*PROBE mic skipped from=\([0-9]*\) to=\([0-9]*\).*/\1 \2/p' "$RAW" | awk '{ sum += $2 - $1 } END { print int(sum / 32) }')"
   kill "$logger"
   python3 -I - "$RAW" <<'PY'
 import datetime, sys
