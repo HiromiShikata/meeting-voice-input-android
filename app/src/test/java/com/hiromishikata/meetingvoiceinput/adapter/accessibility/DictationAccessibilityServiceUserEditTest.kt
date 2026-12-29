@@ -68,8 +68,10 @@ class DictationAccessibilityServiceUserEditTest {
         shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(2_001))
 
         assertEquals("beforeprovisional", node.text.toString())
-        node.setText("beforeXprovisional")
-        node.setTextSelection("beforeX".length, "beforeX".length)
+        mutate(node) {
+            node.setText("beforeXprovisional")
+            node.setTextSelection("beforeX".length, "beforeX".length)
+        }
         assertEquals("beforeXprovisional", node.text.toString())
         assertEquals("beforeX".length, node.textSelectionStart)
         listeners[0].onSegmentResults(bundle("final"))
@@ -89,8 +91,10 @@ class DictationAccessibilityServiceUserEditTest {
         shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(2_001))
 
         assertEquals("beforeprovisional", node.text.toString())
-        node.setText("beforeedited")
-        node.setTextSelection("beforeedited".length, "beforeedited".length)
+        mutate(node) {
+            node.setText("beforeedited")
+            node.setTextSelection("beforeedited".length, "beforeedited".length)
+        }
         assertEquals("beforeedited", node.text.toString())
         assertEquals("beforeedited".length, node.textSelectionStart)
         listeners[0].onSegmentResults(bundle("final"))
@@ -113,19 +117,33 @@ class DictationAccessibilityServiceUserEditTest {
             val actionArguments = arguments ?: Bundle()
             when (action) {
                 AccessibilityNodeInfo.ACTION_SET_TEXT -> {
-                    node.setText(actionArguments.getCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE))
+                    mutate(node) {
+                        node.setText(actionArguments.getCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE))
+                    }
                     true
                 }
                 AccessibilityNodeInfo.ACTION_SET_SELECTION -> {
-                    node.setTextSelection(
-                        actionArguments.getInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT),
-                        actionArguments.getInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT),
-                    )
+                    mutate(node) {
+                        node.setTextSelection(
+                            actionArguments.getInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT),
+                            actionArguments.getInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT),
+                        )
+                    }
                     true
                 }
                 else -> true
             }
         })
+    }
+
+    private fun mutate(node: AccessibilityNodeInfo, mutation: () -> Unit) {
+        val setSealed = node.javaClass.getMethod("setSealed", Boolean::class.javaPrimitiveType)
+        setSealed.invoke(node, false)
+        try {
+            mutation()
+        } finally {
+            setSealed.invoke(node, true)
+        }
     }
 
     private fun bundle(text: String) = Bundle().apply {

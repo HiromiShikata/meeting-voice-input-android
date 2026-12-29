@@ -144,7 +144,14 @@ class DictationAccessibilityServiceInsertionFailureTest {
         var refuseReplacement = false
         listen(node) { action, arguments ->
             if (action == AccessibilityNodeInfo.ACTION_SET_TEXT) {
-                !refuseReplacement
+                if (refuseReplacement) {
+                    false
+                } else {
+                    mutate(node) {
+                        node.setText(arguments.getCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE))
+                    }
+                    true
+                }
             } else {
                 true
             }
@@ -170,6 +177,16 @@ class DictationAccessibilityServiceInsertionFailureTest {
 
     private fun listen(node: AccessibilityNodeInfo, listener: (Int, Bundle) -> Boolean) {
         shadowOf(node).setOnPerformActionListener(ShadowAccessibilityNodeInfo.OnPerformActionListener { action, arguments -> listener(action, arguments ?: Bundle()) })
+    }
+
+    private fun mutate(node: AccessibilityNodeInfo, mutation: () -> Unit) {
+        val setSealed = node.javaClass.getMethod("setSealed", Boolean::class.javaPrimitiveType)
+        setSealed.invoke(node, false)
+        try {
+            mutation()
+        } finally {
+            setSealed.invoke(node, true)
+        }
     }
 
     private fun bundle(text: String) = Bundle().apply {
