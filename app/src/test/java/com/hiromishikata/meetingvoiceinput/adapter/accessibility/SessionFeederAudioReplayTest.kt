@@ -15,18 +15,44 @@ class SessionFeederAudioReplayTest {
     @Test
     fun stopAndReclaimReplaysOnlyAudioFedSinceTheCheckpointWhenRequested() {
         val backlog = AudioBacklog(32)
-        val sink = ByteArrayOutputStream()
-        val feeder = SessionFeeder(backlog, sink, PipedInputStream()) {}
+        val sink = PipedOutputStream()
+        val unread = PipedInputStream(sink, 32)
+        val feeder = SessionFeeder(backlog, sink, unread) { sink.close() }
         backlog.append(byteArrayOf(1, 2), 0, 2)
 
         feeder.start()
-        waitFor { sink.size() == 2 }
+        waitFor { unread.available() == 2 }
+        val consumed = ByteArray(2)
+        assertEquals(2, unread.read(consumed))
+        assertEquals(listOf<Byte>(1, 2), consumed.toList())
         feeder.checkpoint()
         backlog.append(byteArrayOf(3, 4), 0, 2)
-        waitFor { sink.size() == 4 }
+        waitFor { unread.available() == 2 }
 
         assertTrue(feeder.stopAndReclaim(1000, replaySinceCheckpoint = true))
         assertEquals(listOf<Byte>(3, 4), backlog.take(32).toList())
+    }
+
+    @Test
+    fun stopAndReclaimReplaysAudioUnreadAtTheCheckpointBeforeAudioFedAfterIt() {
+        val backlog = AudioBacklog(32)
+        val sink = PipedOutputStream()
+        val unread = PipedInputStream(sink, 32)
+        val feeder = SessionFeeder(backlog, sink, unread) { sink.close() }
+        backlog.append(byteArrayOf(1, 2, 3, 4), 0, 4)
+
+        feeder.start()
+        waitFor { unread.available() == 4 }
+        feeder.checkpoint()
+        backlog.append(byteArrayOf(5, 6, 7, 8), 0, 4)
+        waitFor { unread.available() == 8 }
+
+        val consumed = ByteArray(2)
+        assertEquals(2, unread.read(consumed))
+        assertEquals(listOf<Byte>(1, 2), consumed.toList())
+
+        assertTrue(feeder.stopAndReclaim(1000, replaySinceCheckpoint = true))
+        assertEquals(listOf<Byte>(1, 2, 3, 4, 5, 6, 7, 8), backlog.take(32).toList())
     }
 
     @Test
