@@ -19,6 +19,8 @@ class DictationFlow {
     private var lastSegmentText: String? = null
     private var started = false
     private var stoppingState = false
+    private var keptPartial: String? = null
+    private var audioReplayed = false
 
     val isStopping: Boolean
         get() = stoppingState
@@ -31,8 +33,12 @@ class DictationFlow {
         provisional = null
         speechSinceProvisional = false
         lastSegmentText = null
+        keptPartial = null
+        audioReplayed = false
         return listOf(newSession(recreateRecognizer = true, delayMillis = 0))
     }
+
+    fun replaysAudioOnError(id: Int): Boolean = isCurrent(id) && !audioReplayed
 
     fun partial(id: Int, text: String): List<DictationAction> {
         if (isCurrent(id) && text.isNotBlank()) {
@@ -56,12 +62,14 @@ class DictationFlow {
 
     fun result(id: Int, text: String?, backlogBytes: Int): List<DictationAction> = terminal(id) {
         val value = text?.takeIf { it.isNotBlank() } ?: latestPartial
+        val fallback = if (value.isBlank()) keptPartial.orEmpty() else ""
+        keptPartial = null
         val echo = provisional == null && latestPartial.isBlank() && value.isNotBlank() && value == lastSegmentText
         val actions = if (echo) {
             finalize(value)
             emptyList()
         } else {
-            finalize(value)
+            finalize(value.ifBlank { fallback })
         }
         if (stoppingState) {
             if (backlogBytes > 0) actions + newSession(recreateRecognizer = false, delayMillis = 0) else {
@@ -73,17 +81,26 @@ class DictationFlow {
         }
     }
 
-    fun error(id: Int, code: Int, backlogBytes: Int): List<DictationAction> = terminal(id) {
-        val actions = if (latestPartial.isBlank()) emptyList() else listOf(DictationAction.Insert(latestPartial))
+    fun error(id: Int, code: Int, backlogBytes: Int, audioReplayed: Boolean = false): List<DictationAction> = terminal(id) {
+        val actions = if (audioReplayed) {
+            val text = latestPartial.ifBlank { keptPartial.orEmpty() }
+            keptPartial = null
+            if (text.isBlank()) emptyList() else listOf(DictationAction.Insert(text))
+        } else {
+            if (latestPartial.isNotBlank()) keptPartial = latestPartial
+            emptyList()
+        }
         latestPartial = ""
         utteranceEnded = false
         if (stoppingState) {
             if (backlogBytes > 0) actions + newSession(recreateRecognizer = false, delayMillis = 0) else {
                 started = false
-                actions + DictationAction.Complete
+                val fallback = if (actions.isEmpty()) keptPartial?.let { listOf(DictationAction.Insert(it)) }.orEmpty() else emptyList()
+                keptPartial = null
+                actions + fallback + DictationAction.Complete
             }
         } else {
-            actions + newSession(recreateRecognizer = code == 5 || code == 8 || code == 11, delayMillis = 300)
+            actions + newSession(recreateRecognizer = code == 5 || code == 8 || code == 11, delayMillis = 300, audioReplayed = !audioReplayed)
         }
     }
 
@@ -133,8 +150,10 @@ class DictationFlow {
         if (!started) return listOf(DictationAction.Complete)
         started = false
         terminalHandled = true
-        val actions = if (latestPartial.isBlank()) emptyList() else listOf(DictationAction.Insert(latestPartial))
+        val text = latestPartial.ifBlank { keptPartial.orEmpty() }
+        val actions = if (text.isBlank()) emptyList() else listOf(DictationAction.Insert(text))
         latestPartial = ""
+        keptPartial = null
         return actions + DictationAction.Complete
     }
 
@@ -144,7 +163,7 @@ class DictationFlow {
         return action()
     }
 
-    private fun newSession(recreateRecognizer: Boolean, delayMillis: Long): DictationAction.StartSession {
+    private fun newSession(recreateRecognizer: Boolean, delayMillis: Long, audioReplayed: Boolean = false): DictationAction.StartSession {
         nextId += 1
         currentId = nextId
         terminalHandled = false
@@ -153,6 +172,7 @@ class DictationFlow {
         provisional = null
         speechSinceProvisional = false
         lastSegmentText = null
+        this.audioReplayed = audioReplayed
         return DictationAction.StartSession(currentId, delayMillis, recreateRecognizer)
     }
 

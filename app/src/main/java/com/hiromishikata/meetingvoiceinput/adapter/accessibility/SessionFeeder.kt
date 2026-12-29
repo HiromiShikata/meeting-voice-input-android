@@ -15,6 +15,7 @@ class SessionFeeder(
     @Volatile private var running = false
     @Volatile private var finishRequested = false
     private var thread: Thread? = null
+    private val fedSinceCheckpoint = ByteArrayOutputStream()
 
     fun start() {
         if (running) return
@@ -28,7 +29,10 @@ class SessionFeeder(
                     if (pending.isEmpty()) {
                         if (finishRequested) break
                         Thread.sleep(POLL_MILLIS)
-                    } else sink.write(pending)
+                    } else {
+                        sink.write(pending)
+                        synchronized(fedSinceCheckpoint) { fedSinceCheckpoint.write(pending) }
+                    }
                     pending = ByteArray(0)
                 }
                 if (finishRequested) {
@@ -54,7 +58,9 @@ class SessionFeeder(
         thread?.join()
     }
 
-    fun stopAndReclaim(joinMillis: Long): Boolean {
+    fun checkpoint() = synchronized(fedSinceCheckpoint) { fedSinceCheckpoint.reset() }
+
+    fun stopAndReclaim(joinMillis: Long, replaySinceCheckpoint: Boolean = false): Boolean {
         running = false
         finishRequested = false
         val reclaimed = ByteArrayOutputStream()
@@ -72,10 +78,17 @@ class SessionFeeder(
         }
         val writerEnded = current == null || !current.isAlive
         closeSink()
-        while (drain(reclaimed)) {
-        }
+        while (drain(reclaimed)) { }
         thread = null
-        backlog.returnToFront(reclaimed.toByteArray())
+        val returned = if (replaySinceCheckpoint) {
+            synchronized(fedSinceCheckpoint) {
+                fedSinceCheckpoint.toByteArray().also { fedSinceCheckpoint.reset() }
+            }
+        } else {
+            synchronized(fedSinceCheckpoint) { fedSinceCheckpoint.reset() }
+            reclaimed.toByteArray()
+        }
+        backlog.returnToFront(returned)
         return writerEnded
     }
 

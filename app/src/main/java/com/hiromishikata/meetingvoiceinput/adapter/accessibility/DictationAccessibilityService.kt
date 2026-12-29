@@ -196,7 +196,10 @@ class DictationAccessibilityService : AccessibilityService() {
         actions.forEach { action ->
             when (action) {
                 is DictationAction.StartSession -> if (action.delayMillis == 0L) startSession(action) else handler.postDelayed({ if (active) startSession(action) }, action.delayMillis)
-                is DictationAction.Insert -> if (action.replacePending) replacePendingText(action.text) else insertAction(action.text)
+                is DictationAction.Insert -> {
+                    if (action.replacePending) replacePendingText(action.text) else insertAction(action.text)
+                    sessionFeeder?.checkpoint()
+                }
                 is DictationAction.FinishInput -> finishInput(action.id)
                 is DictationAction.AwaitSegment -> {
                     pendingSegmentWait?.let(handler::removeCallbacks)
@@ -227,14 +230,19 @@ class DictationAccessibilityService : AccessibilityService() {
         if (!active && !draining) return
         if (id != currentSessionId) return
         val feeder = sessionFeeder ?: return
-        val writerEnded = feeder.stopAndReclaim(RECORDING_THREAD_JOIN_MILLIS)
+        val replayAudio = errorCode != null && flow.replaysAudioOnError(id)
+        val writerEnded = feeder.stopAndReclaim(RECORDING_THREAD_JOIN_MILLIS, replaySinceCheckpoint = replayAudio)
         if (!writerEnded) Log.e(TAG, "Session feeder did not end in time")
         sessionInput?.close()
         sessionPipe?.closeReadEnd()
         sessionFeeder = null
         sessionPipe = null
         sessionInput = null
-        val actions = if (errorCode == null) flow.result(id, text, backlog.size) else flow.error(id, errorCode, backlog.size)
+        val actions = if (errorCode == null) {
+            flow.result(id, text, backlog.size)
+        } else {
+            flow.error(id, errorCode, backlog.size, audioReplayed = !replayAudio)
+        }
         if (errorCode != null) button?.text = "Error"
         applyActions(actions)
     }
@@ -242,7 +250,10 @@ class DictationAccessibilityService : AccessibilityService() {
     private fun completeFlow(actions: List<DictationAction>) {
         actions.forEach {
             when (it) {
-                is DictationAction.Insert -> if (it.replacePending) replacePendingText(it.text) else insertAction(it.text)
+                is DictationAction.Insert -> {
+                    if (it.replacePending) replacePendingText(it.text) else insertAction(it.text)
+                    sessionFeeder?.checkpoint()
+                }
                 else -> Unit
             }
         }
