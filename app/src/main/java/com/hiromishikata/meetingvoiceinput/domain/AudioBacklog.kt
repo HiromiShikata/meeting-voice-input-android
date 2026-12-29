@@ -13,6 +13,9 @@ class AudioBacklog(private val capacityBytes: Int) {
     val size: Int
         get() = synchronized(this) { bytes.size }
 
+    val capacity: Int
+        get() = capacityBytes
+
     fun append(data: ByteArray, offset: Int, count: Int) = synchronized(this) {
         if (count <= 0) return@synchronized
         require(offset >= 0 && count <= data.size - offset)

@@ -31,7 +31,7 @@ class SessionFeeder(
                         Thread.sleep(POLL_MILLIS)
                     } else {
                         sink.write(pending)
-                        synchronized(fedSinceCheckpoint) { fedSinceCheckpoint.write(pending) }
+                        recordFedAudio(pending)
                     }
                     pending = ByteArray(0)
                 }
@@ -40,6 +40,7 @@ class SessionFeeder(
                         pending = backlog.take(CHUNK_BYTES)
                         if (pending.isEmpty()) break
                         sink.write(pending)
+                        recordFedAudio(pending)
                         pending = ByteArray(0)
                     }
                     closeSink()
@@ -82,7 +83,9 @@ class SessionFeeder(
         thread = null
         val returned = if (replaySinceCheckpoint) {
             synchronized(fedSinceCheckpoint) {
-                fedSinceCheckpoint.toByteArray().also { fedSinceCheckpoint.reset() }
+                val fed = fedSinceCheckpoint.toByteArray()
+                fedSinceCheckpoint.reset()
+                if (fed.size >= reclaimed.size) fed else reclaimed.toByteArray()
             }
         } else {
             synchronized(fedSinceCheckpoint) { fedSinceCheckpoint.reset() }
@@ -90,6 +93,15 @@ class SessionFeeder(
         }
         backlog.returnToFront(returned)
         return writerEnded
+    }
+
+    private fun recordFedAudio(data: ByteArray) = synchronized(fedSinceCheckpoint) {
+        fedSinceCheckpoint.write(data)
+        if (fedSinceCheckpoint.size() > backlog.capacity) {
+            val retained = fedSinceCheckpoint.toByteArray().takeLast(backlog.capacity).toByteArray()
+            fedSinceCheckpoint.reset()
+            fedSinceCheckpoint.write(retained)
+        }
     }
 
     private fun drain(target: ByteArrayOutputStream): Boolean {

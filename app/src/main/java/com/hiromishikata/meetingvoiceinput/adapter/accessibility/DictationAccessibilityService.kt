@@ -241,7 +241,7 @@ class DictationAccessibilityService : AccessibilityService() {
         val actions = if (errorCode == null) {
             flow.result(id, text, backlog.size)
         } else {
-            flow.error(id, errorCode, backlog.size, audioReplayed = !replayAudio)
+            flow.error(id, errorCode, backlog.size)
         }
         if (errorCode != null) button?.text = "Error"
         applyActions(actions)
