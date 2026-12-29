@@ -15,7 +15,7 @@ class SessionFeeder(
     @Volatile private var running = false
     @Volatile private var finishRequested = false
     private var thread: Thread? = null
-    private val fedSinceCheckpoint = ByteArrayOutputStream()
+    private val fedSinceCheckpoint = AudioBacklog(backlog.capacity)
 
     fun start() {
         if (running) return
@@ -59,7 +59,7 @@ class SessionFeeder(
         thread?.join()
     }
 
-    fun checkpoint() = synchronized(fedSinceCheckpoint) { fedSinceCheckpoint.reset() }
+    fun checkpoint() = synchronized(fedSinceCheckpoint) { fedSinceCheckpoint.take(fedSinceCheckpoint.capacity) }
 
     fun stopAndReclaim(joinMillis: Long, replaySinceCheckpoint: Boolean = false): Boolean {
         running = false
@@ -83,12 +83,11 @@ class SessionFeeder(
         thread = null
         val returned = if (replaySinceCheckpoint) {
             synchronized(fedSinceCheckpoint) {
-                val fed = fedSinceCheckpoint.toByteArray()
-                fedSinceCheckpoint.reset()
+                val fed = fedSinceCheckpoint.take(fedSinceCheckpoint.capacity)
                 if (fed.size >= reclaimed.size) fed else reclaimed.toByteArray()
             }
         } else {
-            synchronized(fedSinceCheckpoint) { fedSinceCheckpoint.reset() }
+            checkpoint()
             reclaimed.toByteArray()
         }
         backlog.returnToFront(returned)
@@ -96,12 +95,7 @@ class SessionFeeder(
     }
 
     private fun recordFedAudio(data: ByteArray) = synchronized(fedSinceCheckpoint) {
-        fedSinceCheckpoint.write(data)
-        if (fedSinceCheckpoint.size() > backlog.capacity) {
-            val retained = fedSinceCheckpoint.toByteArray().takeLast(backlog.capacity).toByteArray()
-            fedSinceCheckpoint.reset()
-            fedSinceCheckpoint.write(retained)
-        }
+        fedSinceCheckpoint.append(data, 0, data.size)
     }
 
     private fun drain(target: ByteArrayOutputStream): Boolean {
