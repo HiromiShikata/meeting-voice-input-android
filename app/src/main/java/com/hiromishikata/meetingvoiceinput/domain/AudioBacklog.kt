@@ -30,6 +30,10 @@ class AudioBacklog(private val capacityBytes: Int) {
         result
     }
 
+    fun clear() = synchronized(this) {
+        bytes.clear()
+    }
+
     fun returnToFront(data: ByteArray) = synchronized(this) {
         if (data.isEmpty()) return@synchronized
         data.indices.reversed().forEach { bytes.addFirst(data[it]) }

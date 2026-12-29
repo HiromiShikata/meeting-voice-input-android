@@ -59,7 +59,9 @@ class SessionFeeder(
         thread?.join()
     }
 
-    fun checkpoint() = synchronized(fedSinceCheckpoint) { fedSinceCheckpoint.take(fedSinceCheckpoint.capacity) }
+    fun checkpoint() {
+        synchronized(fedSinceCheckpoint) { fedSinceCheckpoint.clear() }
+    }
 
     fun stopAndReclaim(joinMillis: Long, replaySinceCheckpoint: Boolean = false): Boolean {
         running = false
@@ -84,7 +86,7 @@ class SessionFeeder(
         val returned = if (replaySinceCheckpoint) {
             synchronized(fedSinceCheckpoint) {
                 val fed = fedSinceCheckpoint.take(fedSinceCheckpoint.capacity)
-                if (fed.size >= reclaimed.size) fed else reclaimed.toByteArray()
+                if (fed.size >= reclaimed.size()) fed else reclaimed.toByteArray()
             }
         } else {
             checkpoint()
