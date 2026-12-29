@@ -3,6 +3,7 @@ package com.hiromishikata.meetingvoiceinput.adapter.accessibility
 import com.hiromishikata.meetingvoiceinput.domain.AudioBacklog
 import java.io.ByteArrayOutputStream
 import java.io.PipedInputStream
+import java.io.PipedOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -26,6 +27,39 @@ class SessionFeederAudioReplayTest {
 
         assertTrue(feeder.stopAndReclaim(1000, replaySinceCheckpoint = true))
         assertEquals(listOf<Byte>(3, 4), backlog.take(32).toList())
+    }
+
+    @Test
+    fun stopAndReclaimReplaysUnreadAudioFedBeforeTheCheckpoint() {
+        val backlog = AudioBacklog(32)
+        val sink = PipedOutputStream()
+        val unread = PipedInputStream(sink, 32)
+        val feeder = SessionFeeder(backlog, sink, unread) { sink.close() }
+        backlog.append(byteArrayOf(1, 2, 3, 4), 0, 4)
+
+        feeder.start()
+        waitFor { unread.available() == 4 }
+        feeder.checkpoint()
+
+        assertTrue(feeder.stopAndReclaim(1000, replaySinceCheckpoint = true))
+        assertEquals(listOf<Byte>(1, 2, 3, 4), backlog.take(32).toList())
+    }
+
+    @Test
+    fun stopAndReclaimBoundsReplayedFedAudioByBacklogCapacity() {
+        val backlog = AudioBacklog(4)
+        val sink = ByteArrayOutputStream()
+        val feeder = SessionFeeder(backlog, sink, PipedInputStream()) {}
+        backlog.append(byteArrayOf(1, 2, 3, 4), 0, 4)
+
+        feeder.start()
+        waitFor { sink.size() == 4 }
+        feeder.checkpoint()
+        backlog.append(byteArrayOf(5, 6, 7, 8), 0, 4)
+        waitFor { sink.size() == 8 }
+
+        assertTrue(feeder.stopAndReclaim(1000, replaySinceCheckpoint = true))
+        assertEquals(listOf<Byte>(5, 6, 7, 8), backlog.take(4).toList())
     }
 
     private fun waitFor(condition: () -> Boolean) {

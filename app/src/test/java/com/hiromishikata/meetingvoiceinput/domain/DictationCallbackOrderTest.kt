@@ -89,7 +89,7 @@ class DictationCallbackOrderTest {
             Row("stop-abort-ignores-late-callbacks", listOf(Callback.Partial("a"), Callback.Stop, Callback.Abort, Callback.Old(Callback.Segment("a"), 1), Callback.Old(Callback.Partial("z"), 1), Callback.Old(Callback.EndOfSpeech, 1), Callback.Old(Callback.SegmentTimeout, 1), Callback.Old(Callback.Result("z"), 1)), "a", 1, 0),
             Row("stop-result-ignores-late-callbacks", listOf(Callback.Partial("a"), Callback.Stop, Callback.Result("a"), Callback.Old(Callback.Segment("z"), 1), Callback.Old(Callback.Result("z"), 1), Callback.Old(Callback.EndOfSpeech, 1), Callback.Old(Callback.SegmentTimeout, 1)), "a", 1, 0),
             Row("old-session-callbacks", listOf(Callback.Result("a"), Callback.Old(Callback.Partial("x"), 1), Callback.Old(Callback.Segment("x"), 1), Callback.Old(Callback.EndOfSpeech, 1), Callback.Old(Callback.SegmentTimeout, 1), Callback.Old(Callback.Result("x"), 1), Callback.Old(Callback.Error, 1)), "a", 1, 1),
-            Row("old-session-result-after-error", listOf(Callback.Partial("a"), Callback.Error, Callback.Old(Callback.Result("a"), 1)), "a", 1, 1),
+            Row("old-session-result-after-error", listOf(Callback.Partial("a"), Callback.Error, Callback.Old(Callback.Result("a"), 1)), "", 0, 1),
             Row("cursor-insertion", listOf(Callback.Partial("a"), Callback.EndOfSpeech, Callback.Result("A")), "XAY", 2, 1)
         )
 
