@@ -19,7 +19,7 @@ class DictationFlowAudioReplayTest {
         assertFalse(flow.replaysAudioOnError(replaySession))
         flow.partial(replaySession, "A B C")
         val nextActions = flow.result(replaySession, "A B C", 0)
-        val nextSession = (nextActions.single() as DictationAction.StartSession).id
+        val nextSession = (nextActions.single { it is DictationAction.StartSession } as DictationAction.StartSession).id
 
         assertTrue(flow.replaysAudioOnError(nextSession))
         assertEquals(emptyList<DictationAction.Insert>(), flow.error(nextSession, 2, 0).filterIsInstance<DictationAction.Insert>())

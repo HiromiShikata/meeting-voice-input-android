@@ -81,10 +81,14 @@ class DictationAccessibilityServiceAudioReplayTest {
                 ParcelFileDescriptor.AutoCloseInputStream(source).use { input ->
                     val buffer = ByteArray(3)
                     var offset = 0
-                    while (offset < buffer.size) {
+                    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(1)
+                    while (offset < buffer.size && System.nanoTime() < deadline) {
                         val count = input.read(buffer, offset, buffer.size - offset)
-                        if (count < 0) break
-                        offset += count
+                        if (count >= 0) {
+                            offset += count
+                        } else {
+                            Thread.sleep(5)
+                        }
                     }
                     bytes.set(buffer.copyOf(offset))
                     ready.countDown()

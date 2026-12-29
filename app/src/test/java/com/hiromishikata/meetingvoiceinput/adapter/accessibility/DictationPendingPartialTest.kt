@@ -81,6 +81,7 @@ class DictationPendingPartialTest {
         partial("Today")
         listener.onError(SpeechRecognizer.ERROR_NO_MATCH)
         assertEquals(0, insertionAttempts())
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300))
         listener.onError(SpeechRecognizer.ERROR_NO_MATCH)
         assertTrue(insertionAttempts() == 1)
     }
