@@ -3,7 +3,6 @@ package com.hiromishikata.meetingvoiceinput.adapter.accessibility
 import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.media.AudioRecord
 import android.os.Bundle
 import android.os.Looper
 import android.os.ParcelFileDescriptor
@@ -36,6 +35,7 @@ class DictationAccessibilityServiceAudioReplayTest {
 
     @Before
     fun setUp() {
+        StableAudioRecordShadow.instances.clear()
         DictationAccessibilityService.speechSessions = object : SpeechSessions {
             override fun isAvailable(context: Context) = true
             override fun create(context: Context, listener: RecognitionListener): SpeechSession {
@@ -63,8 +63,9 @@ class DictationAccessibilityServiceAudioReplayTest {
 
         listeners[0].onPartialResults(Bundle().apply { putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf("A B")) })
         listeners[0].onError(SpeechRecognizer.ERROR_NO_MATCH)
-        shadowOf(Looper.getMainLooper()).idle()
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300))
 
+        assertTrue("The replaying session was not started", audioReady.size >= 2)
         assertTrue(audioReady[1].await(2, TimeUnit.SECONDS))
         assertEquals(byteArrayOf(1, 2, 3).toList(), audioBySession[1].get().toList())
     }
