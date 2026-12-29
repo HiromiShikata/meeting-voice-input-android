@@ -1,0 +1,38 @@
+package com.hiromishikata.meetingvoiceinput.adapter.accessibility
+
+import com.hiromishikata.meetingvoiceinput.domain.AudioBacklog
+import java.io.ByteArrayOutputStream
+import java.io.PipedInputStream
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class SessionFeederAudioReplayTest {
+    @Test
+    fun stopAndReclaimReplaysOnlyAudioFedSinceTheCheckpointWhenRequested() {
+        val backlog = AudioBacklog(32)
+        val sink = ByteArrayOutputStream()
+        val feeder = SessionFeeder(backlog, sink, PipedInputStream()) {}
+        backlog.append(byteArrayOf(1, 2), 0, 2)
+
+        feeder.start()
+        waitFor { sink.size() == 2 }
+        feeder.checkpoint()
+        backlog.append(byteArrayOf(3, 4), 0, 2)
+        waitFor { sink.size() == 4 }
+
+        assertTrue(feeder.stopAndReclaim(1000, replaySinceCheckpoint = true))
+        assertEquals(listOf<Byte>(3, 4), backlog.take(32).toList())
+    }
+
+    private fun waitFor(condition: () -> Boolean) {
+        repeat(200) {
+            if (condition()) return
+            Thread.sleep(5)
+        }
+        assertTrue(condition())
+    }
+}

@@ -68,7 +68,7 @@ class DictationCallbackOrderTest {
             Row("result-after-segment", listOf(Callback.Partial("a"), Callback.Segment("a"), Callback.Result("a")), "a", 1, 1),
             Row("second-segment-after-partial", listOf(Callback.Partial("a"), Callback.Segment("a"), Callback.Partial("b"), Callback.EndOfSegmentedSession), "ab", 2, 1),
             Row("error-after-segment", listOf(Callback.Partial("a"), Callback.Segment("a"), Callback.Error), "a", 1, 1),
-            Row("error-after-partial", listOf(Callback.Partial("a"), Callback.Error), "a", 1, 1),
+            Row("error-after-partial", listOf(Callback.Partial("a"), Callback.Error), "", 0, 1),
             Row("timeout-then-error", listOf(Callback.Partial("a"), Callback.EndOfSpeech, Callback.SegmentTimeout, Callback.Error), "a", 1, 1),
             Row("timeout-then-end-of-segmented-session", listOf(Callback.Partial("a"), Callback.EndOfSpeech, Callback.SegmentTimeout, Callback.EndOfSegmentedSession), "a", 1, 1),
             Row("fallback-result", listOf(Callback.Partial("a"), Callback.EndOfSpeech, Callback.Result("a")), "a", 1, 1),

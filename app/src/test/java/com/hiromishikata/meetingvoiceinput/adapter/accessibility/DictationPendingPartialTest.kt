@@ -80,6 +80,7 @@ class DictationPendingPartialTest {
     fun aRecognitionErrorAttemptsToInsertThePendingPartialOnce() {
         partial("Today")
         listener.onError(SpeechRecognizer.ERROR_NO_MATCH)
+        assertEquals(0, insertionAttempts())
         listener.onError(SpeechRecognizer.ERROR_NO_MATCH)
         assertTrue(insertionAttempts() == 1)
     }
