@@ -4,9 +4,11 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.SpeechRecognizer
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -34,6 +36,9 @@ class DictationPendingPartialTest {
                     override fun start(intent: Intent) {}
                     override fun finish() {}
                     override fun destroy() {}
+                    override fun useListener(recognitionListener: RecognitionListener) {
+                        listener = recognitionListener
+                    }
                 }
             }
         }
@@ -60,10 +65,12 @@ class DictationPendingPartialTest {
     private fun insertionAttempts() = ShadowLog.getLogsForTag("DictationService").count { it.msg.contains("no focused editable field") }
 
     @Test
-    fun stoppingWithAPendingPartialAttemptsToInsertIt() {
+    fun stoppingWithAPendingPartialWaitsForTerminalResult() {
         partial("Today")
         invoke("stopDictation")
-        assertTrue(insertionAttempts() == 1)
+        assertEquals(0, insertionAttempts())
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(2_001))
+        assertEquals(1, insertionAttempts())
     }
 
     @Test
@@ -76,6 +83,8 @@ class DictationPendingPartialTest {
     fun aRecognitionErrorAttemptsToInsertThePendingPartialOnce() {
         partial("Today")
         listener.onError(SpeechRecognizer.ERROR_NO_MATCH)
+        assertEquals(0, insertionAttempts())
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300))
         listener.onError(SpeechRecognizer.ERROR_NO_MATCH)
         assertTrue(insertionAttempts() == 1)
     }
