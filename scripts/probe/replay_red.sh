@@ -1,17 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-test_commit=d6577d8e724ddddc3bf6401dc28de5ad278f2595
-new_signature_tests=(
-  app/src/test/java/com/hiromishikata/meetingvoiceinput/adapter/accessibility/SessionFeederAudioReplayTest.kt
-  app/src/test/java/com/hiromishikata/meetingvoiceinput/domain/DictationFlowAudioReplayTest.kt
-)
+unfixed_commit=5034606fa7c1fa997bbb9d6f9eb628158e6d0b10
+test_commit=64e87e23aa1ee2671ce38978e5a991e8b22857e3
+test_path=app/src/test/java/com/hiromishikata/meetingvoiceinput/adapter/accessibility/DictationAccessibilityServiceAudioReplayTest.kt
 
-git fetch -q origin "$test_commit"
+git fetch -q origin "$unfixed_commit" "$test_commit"
 source_dir="$RUNNER_TEMP/replay-test-only"
-git worktree add -q "$source_dir" "$test_commit"
+git worktree add -q "$source_dir" "$unfixed_commit"
+git show "$test_commit:$test_path" > "$source_dir/$test_path"
 cd "$source_dir"
-rm "${new_signature_tests[@]}"
 if ./gradlew --no-daemon --init-script "$GITHUB_WORKSPACE/scripts/maven-central-mirror.init.gradle" \
   :app:testDebugUnitTest --tests '*DictationAccessibilityServiceAudioReplayTest'; then
   echo "The test passed against the unfixed code"
