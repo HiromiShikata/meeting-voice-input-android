@@ -109,6 +109,18 @@ jobs:
         run: bash scripts/probe/user_edit_red.sh
       - name: Run the error-replay test against the unfixed code
         run: bash scripts/probe/replay_red.sh
+  unit-failures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with: { distribution: temurin, java-version: '27' }
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Print unit test failures of the fix branch
+        run: bash scripts/probe/unit_failures.sh
   probe:
     needs: [plan, build]
     if: ${{ !cancelled() && needs.plan.result == 'success' }}
