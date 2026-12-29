@@ -36,6 +36,9 @@ class DictationPendingPartialTest {
                     override fun start(intent: Intent) {}
                     override fun finish() {}
                     override fun destroy() {}
+                    override fun useListener(recognitionListener: RecognitionListener) {
+                        listener = recognitionListener
+                    }
                 }
             }
         }

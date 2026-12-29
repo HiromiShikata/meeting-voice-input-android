@@ -78,7 +78,7 @@ class DictationAccessibilityServiceAudioReplayTest {
             audioBySession += bytes
             audioReady += ready
             Thread {
-                ParcelFileDescriptor.AutoCloseInputStream(source).use { input ->
+                ParcelFileDescriptor.AutoCloseInputStream(source.dup()).use { input ->
                     val buffer = ByteArray(3)
                     var offset = 0
                     val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(1)
