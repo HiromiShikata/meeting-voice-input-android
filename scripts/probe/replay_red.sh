@@ -2,7 +2,7 @@
 set -euo pipefail
 
 unfixed_commit=5034606fa7c1fa997bbb9d6f9eb628158e6d0b10
-test_commit=4f0f58e0e9ea0263e8755d693695fe16e1778f42
+test_commit=6027b769bb7b5405985225ed612ae6be26bc6e0e
 test_path=app/src/test/java/com/hiromishikata/meetingvoiceinput/adapter/accessibility/DictationAccessibilityServiceAudioReplayTest.kt
 
 git fetch -q origin "$unfixed_commit" "$test_commit"
