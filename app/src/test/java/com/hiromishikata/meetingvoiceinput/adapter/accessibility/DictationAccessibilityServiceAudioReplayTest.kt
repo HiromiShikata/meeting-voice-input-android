@@ -10,6 +10,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import com.hiromishikata.meetingvoiceinput.domain.AudioBacklog
+import java.io.FileInputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -31,6 +32,7 @@ class DictationAccessibilityServiceAudioReplayTest {
     private val listeners = mutableListOf<RecognitionListener>()
     private val audioBySession = mutableListOf<AtomicReference<ByteArray>>()
     private val audioReady = mutableListOf<CountDownLatch>()
+    private val audioReaders = mutableListOf<FileInputStream>()
     private lateinit var service: DictationAccessibilityService
 
     @Before
@@ -73,26 +75,26 @@ class DictationAccessibilityServiceAudioReplayTest {
     private fun fakeSession() = object : SpeechSession {
         override fun start(intent: Intent) {
             val source = intent.getParcelableExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, ParcelFileDescriptor::class.java)!!
+            val input = FileInputStream(source.fileDescriptor)
+            audioReaders += input
             val bytes = AtomicReference(ByteArray(0))
             val ready = CountDownLatch(1)
             audioBySession += bytes
             audioReady += ready
             Thread {
-                ParcelFileDescriptor.AutoCloseInputStream(source.dup()).use { input ->
-                    val buffer = ByteArray(3)
-                    var offset = 0
-                    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(1)
-                    while (offset < buffer.size && System.nanoTime() < deadline) {
-                        val count = input.read(buffer, offset, buffer.size - offset)
-                        if (count >= 0) {
-                            offset += count
-                        } else {
-                            Thread.sleep(5)
-                        }
+                val buffer = ByteArray(3)
+                var offset = 0
+                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(1)
+                while (offset < buffer.size && System.nanoTime() < deadline) {
+                    val count = input.read(buffer, offset, buffer.size - offset)
+                    if (count >= 0) {
+                        offset += count
+                    } else {
+                        Thread.sleep(5)
                     }
-                    bytes.set(buffer.copyOf(offset))
-                    ready.countDown()
                 }
+                bytes.set(buffer.copyOf(offset))
+                ready.countDown()
             }.start()
         }
         override fun finish() = Unit
