@@ -3,6 +3,7 @@ package com.hiromishikata.meetingvoiceinput
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.app.Application
 import android.provider.Settings
 import android.view.View
 import android.widget.Button
@@ -24,7 +25,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 
 @RunWith(RobolectricTestRunner::class)
-@org.robolectric.annotation.Config(shadows = [SpeechRecognizerStatusShadow::class, MainActivityPermissionShadow::class])
+@org.robolectric.annotation.Config(shadows = [SpeechRecognizerStatusShadow::class])
 class MainActivitySetupGuidanceTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
@@ -70,7 +71,10 @@ class MainActivitySetupGuidanceTest {
             assertEquals(expected.instruction, views.filterIsInstance<TextView>().first { it.text.toString() == expected.instruction }.text.toString())
             assertEquals(expected.button, views.filterIsInstance<Button>().single().text.toString())
             assertTrue(views.none { it is EditText })
-            assertEquals(expected.settingsVisible, views.filterIsInstance<TextView>().any { it.text.toString() == "Settings" })
+            assertEquals(
+                expected.settingsVisible,
+                views.filterIsInstance<TextView>().any { it.text.toString() == "Settings" && it.visibility == View.VISIBLE },
+            )
             activity.finish()
         }
     }
@@ -85,7 +89,8 @@ class MainActivitySetupGuidanceTest {
         assertEquals(Settings.ACTION_ACCESSIBILITY_SETTINGS, shadowOf(activity).nextStartedActivity.action)
 
         controller.pause().resume()
-        assertEquals("Allow restricted settings", button(activity).text.toString())
+        assertEquals("Allow restricted settings", findViews(activity.window.decorView).filterIsInstance<TextView>().first { it.text.toString() == "Allow restricted settings" }.text.toString())
+        assertEquals("Open app info", button(activity).text.toString())
         button(activity).performClick()
         assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, shadowOf(activity).nextStartedActivity.action)
 
@@ -108,10 +113,11 @@ class MainActivitySetupGuidanceTest {
 
     private fun setState(state: StateCase) {
         SpeechRecognizerStatusShadow.recognitionAvailable = state.speechAvailable
-        MainActivityPermissionShadow.grantedPermissions = buildSet {
-            if (state.microphoneAllowed) add(Manifest.permission.RECORD_AUDIO)
-            if (state.notificationsAllowed) add(Manifest.permission.POST_NOTIFICATIONS)
-        }
+        val application = context.applicationContext as Application
+        if (state.microphoneAllowed) shadowOf(application).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        else shadowOf(application).denyPermissions(Manifest.permission.RECORD_AUDIO)
+        if (state.notificationsAllowed) shadowOf(application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        else shadowOf(application).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
         shadowOf(context.packageManager).setCanRequestPackageInstalls(state.unknownSourcesAllowed)
         Settings.Secure.putString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, if (state.accessibilityEnabled) serviceComponent() else "")
         SetupGuidancePreferences(context).lastOsScreen = state.lastOsScreen
@@ -121,15 +127,4 @@ class MainActivitySetupGuidanceTest {
     private fun button(activity: MainActivity) = findViews(activity.window.decorView).filterIsInstance<Button>().single()
     private fun findViews(view: View): List<View> = listOf(view) + if (view is android.view.ViewGroup) (0 until view.childCount).flatMap { findViews(view.getChildAt(it)) } else emptyList()
     private data class StateCase(val speechAvailable: Boolean, val microphoneAllowed: Boolean, val notificationsAllowed: Boolean, val unknownSourcesAllowed: Boolean, val accessibilityEnabled: Boolean, val lastOsScreen: LastOsScreen, val updateReady: Boolean, val title: String, val instruction: String, val button: String, val settingsVisible: Boolean)
-}
-
-@org.robolectric.annotation.Implements(MainActivity::class)
-class MainActivityPermissionShadow {
-    companion object {
-        var grantedPermissions: Set<String> = emptySet()
-    }
-
-    @org.robolectric.annotation.Implementation
-    fun checkSelfPermission(permission: String): Int =
-        if (permission in grantedPermissions) android.content.pm.PackageManager.PERMISSION_GRANTED else android.content.pm.PackageManager.PERMISSION_DENIED
 }

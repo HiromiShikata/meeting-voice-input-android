@@ -2,12 +2,22 @@ package com.hiromishikata.meetingvoiceinput.adapter.storage
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.testing.WorkManagerTestInitHelper
 import com.hiromishikata.meetingvoiceinput.domain.LastOsScreen
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
+@RunWith(RobolectricTestRunner::class)
 class SetupGuidancePreferencesTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
+
+    @Before
+    fun initializeWorkManager() {
+        WorkManagerTestInitHelper.initializeTestWorkManager(context)
+    }
 
     @Test
     fun persistsAppInfoAcrossInstances() {

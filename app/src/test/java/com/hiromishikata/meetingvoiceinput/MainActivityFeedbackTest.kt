@@ -3,6 +3,7 @@ package com.hiromishikata.meetingvoiceinput
 import android.Manifest
 import android.app.Application
 import android.content.Context
+import android.provider.Settings
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
@@ -16,14 +17,25 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 
 @RunWith(RobolectricTestRunner::class)
+@Config(shadows = [SpeechRecognizerStatusShadow::class])
 class MainActivityFeedbackTest {
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+
     @Before
     fun initializeWorkManager() {
-        WorkManagerTestInitHelper.initializeTestWorkManager(ApplicationProvider.getApplicationContext<Context>())
+        WorkManagerTestInitHelper.initializeTestWorkManager(context)
+        SpeechRecognizerStatusShadow.recognitionAvailable = true
+        shadowOf(context.applicationContext as Application).grantPermissions(
+            Manifest.permission.RECORD_AUDIO,
+            Manifest.permission.POST_NOTIFICATIONS,
+        )
+        shadowOf(context.packageManager).setCanRequestPackageInstalls(true)
+        Settings.Secure.putString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, "")
     }
 
     @Test
@@ -38,7 +50,7 @@ class MainActivityFeedbackTest {
 
     @Test
     fun microphonePermissionHasItsOwnNextAction() {
-        val application = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(context.applicationContext as Application).denyPermissions(Manifest.permission.RECORD_AUDIO)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 assertEquals("Allow microphone", findButton(activity.window.decorView, "Allow microphone").text.toString())

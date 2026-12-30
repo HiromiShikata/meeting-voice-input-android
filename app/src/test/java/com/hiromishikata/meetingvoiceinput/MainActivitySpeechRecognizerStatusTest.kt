@@ -1,7 +1,10 @@
 package com.hiromishikata.meetingvoiceinput
 
 import android.content.Context
+import android.Manifest
+import android.app.Application
 import android.speech.SpeechRecognizer
+import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
@@ -17,46 +20,53 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 
 @RunWith(RobolectricTestRunner::class)
 @Config(shadows = [SpeechRecognizerStatusShadow::class])
 class MainActivitySpeechRecognizerStatusTest {
     @Before
     fun initializeWorkManager() {
-        WorkManagerTestInitHelper.initializeTestWorkManager(ApplicationProvider.getApplicationContext<Context>())
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        WorkManagerTestInitHelper.initializeTestWorkManager(context)
+        shadowOf(context.applicationContext as Application).grantPermissions(
+            Manifest.permission.RECORD_AUDIO,
+            Manifest.permission.POST_NOTIFICATIONS,
+        )
+        shadowOf(context.packageManager).setCanRequestPackageInstalls(true)
+        Settings.Secure.putString(
+            context.contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            "${context.packageName}/com.hiromishikata.meetingvoiceinput.adapter.accessibility.DictationAccessibilityService",
+        )
     }
 
     @Test
     fun rendersTheNextStepForSpeechRecognizerAvailability() {
         val cases = arrayOf(
-            true to "Try voice input",
-            false to "Speech recognition is unavailable",
+            true to ("Try voice input" to "Speak"),
+            false to ("Speech recognition is unavailable" to "Check again"),
         )
 
-        cases.forEach { (recognitionAvailable, expectedStatus) ->
+        cases.forEach { (recognitionAvailable, expected) ->
             SpeechRecognizerStatusShadow.recognitionAvailable = recognitionAvailable
             val activity = Robolectric.buildActivity(MainActivity::class.java).create().start().resume().get()
-            val status = findSpeechRecognizerStatus(activity.window.decorView).text.toString()
+            val title = findText(activity.window.decorView, expected.first)
+            val button = findText(activity.window.decorView, expected.second)
 
-            assertEquals(expectedStatus, status)
-            assertFalse(status.contains("Speech recognizer:"))
+            assertEquals(expected.first, title.text.toString())
+            assertEquals(expected.second, button.text.toString())
         }
     }
 
-    private fun findSpeechRecognizerStatus(view: View): TextView {
-        if (view is TextView && (view.text.toString() == "Try voice input" || view.text.toString() == "Speech recognition is unavailable")) {
-            return view
-        }
+    private fun findText(view: View, text: String): TextView {
+        if (view is TextView && view.text.toString() == text) return view
         if (view is ViewGroup) {
             for (index in 0 until view.childCount) {
-                return try {
-                    findSpeechRecognizerStatus(view.getChildAt(index))
-                } catch (_: IllegalStateException) {
-                    continue
-                }
+                try { return findText(view.getChildAt(index), text) } catch (_: IllegalStateException) { }
             }
         }
-        error("no speech recognizer status text")
+        error("no text: $text")
     }
 }
 
