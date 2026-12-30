@@ -13,4 +13,16 @@ class SetupGuidancePreferences(context: Context) {
         set(value) {
             preferences.edit().putString("lastOsScreen", value.name).apply()
         }
+
+    var microphoneDeniedPermanently: Boolean
+        get() = preferences.getBoolean("microphoneDeniedPermanently", false)
+        set(value) {
+            preferences.edit().putBoolean("microphoneDeniedPermanently", value).apply()
+        }
+
+    var notificationsDeniedPermanently: Boolean
+        get() = preferences.getBoolean("notificationsDeniedPermanently", false)
+        set(value) {
+            preferences.edit().putBoolean("notificationsDeniedPermanently", value).apply()
+        }
 }

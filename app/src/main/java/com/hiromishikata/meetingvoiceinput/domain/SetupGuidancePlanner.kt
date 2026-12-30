@@ -9,6 +9,7 @@ enum class SetupGuidanceStep {
     OPEN_UNKNOWN_SOURCES_SETTINGS,
     OPEN_ACCESSIBILITY_SETTINGS,
     OPEN_APP_INFO_RESTRICTED_SETTINGS,
+    OPEN_APP_INFO_PERMISSIONS,
     INSTALL_UPDATE,
     SPEECH_TEST,
 }
@@ -21,11 +22,15 @@ data class SetupGuidanceState(
     val accessibilityEnabled: Boolean,
     val lastOsScreen: LastOsScreen,
     val updateReadyToInstall: Boolean,
+    val microphoneDeniedPermanently: Boolean = false,
+    val notificationsDeniedPermanently: Boolean = false,
 )
 
 object SetupGuidancePlanner {
     fun nextStep(state: SetupGuidanceState): SetupGuidanceStep = when {
         !state.speechRecognitionAvailable -> SetupGuidanceStep.SPEECH_UNAVAILABLE
+        !state.microphoneAllowed && state.microphoneDeniedPermanently -> SetupGuidanceStep.OPEN_APP_INFO_PERMISSIONS
+        !state.notificationsAllowed && state.notificationsDeniedPermanently -> SetupGuidanceStep.OPEN_APP_INFO_PERMISSIONS
         !state.microphoneAllowed -> SetupGuidanceStep.ALLOW_MICROPHONE
         !state.notificationsAllowed -> SetupGuidanceStep.ALLOW_NOTIFICATIONS
         !state.unknownSourcesAllowed -> SetupGuidanceStep.OPEN_UNKNOWN_SOURCES_SETTINGS

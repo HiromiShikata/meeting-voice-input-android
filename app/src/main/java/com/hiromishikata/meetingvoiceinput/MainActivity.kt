@@ -39,8 +39,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var settingsLink: TextView
     private var speechRecognizer: SpeechRecognizer? = null
 
-    private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { renderCurrentStep() }
-    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { renderCurrentStep() }
+    private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        preferences.microphoneDeniedPermanently = !granted && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)
+        if (granted) preferences.microphoneDeniedPermanently = false
+        renderCurrentStep()
+    }
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        preferences.notificationsDeniedPermanently = !granted && !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+        if (granted) preferences.notificationsDeniedPermanently = false
+        renderCurrentStep()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -100,6 +108,8 @@ class MainActivity : AppCompatActivity() {
                 accessibilityEnabled = accessibilityEnabled,
                 lastOsScreen = preferences.lastOsScreen,
                 updateReadyToInstall = pendingFileName != null,
+                microphoneDeniedPermanently = preferences.microphoneDeniedPermanently,
+                notificationsDeniedPermanently = preferences.notificationsDeniedPermanently,
             ),
         )
         render(step, pendingFileName)
@@ -119,6 +129,10 @@ class MainActivity : AppCompatActivity() {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
             SetupGuidanceStep.OPEN_APP_INFO_RESTRICTED_SETTINGS -> Display("Allow restricted settings", "Next screen: tap the menu at the top right, then tap Allow restricted settings.", "Open app info") {
+                preferences.lastOsScreen = LastOsScreen.APP_INFO
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+            }
+            SetupGuidanceStep.OPEN_APP_INFO_PERMISSIONS -> Display("Allow permissions", "Next screen: tap Permissions, then allow Microphone and Notifications.", "Open app info") {
                 preferences.lastOsScreen = LastOsScreen.APP_INFO
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
             }
@@ -160,7 +174,11 @@ class MainActivity : AppCompatActivity() {
                 override fun onBeginningOfSpeech() = Unit
                 override fun onBufferReceived(buffer: ByteArray?) = Unit
                 override fun onEndOfSpeech() = Unit
-                override fun onError(error: Int) = Unit
+                override fun onError(error: Int) {
+                    result.text = com.hiromishikata.meetingvoiceinput.domain.SpeechErrorMessagePlanner.messageFor(
+                        com.hiromishikata.meetingvoiceinput.domain.SpeechErrorMessagePlanner.failureFor(error),
+                    )
+                }
                 override fun onEvent(eventType: Int, params: Bundle?) = Unit
                 override fun onPartialResults(partialResults: Bundle?) = Unit
                 override fun onReadyForSpeech(params: Bundle?) = Unit

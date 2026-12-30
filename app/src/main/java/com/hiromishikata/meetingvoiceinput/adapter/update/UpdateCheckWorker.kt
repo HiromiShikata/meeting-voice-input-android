@@ -143,7 +143,7 @@ class UpdateCheckWorker(context: Context, parameters: WorkerParameters) : Corout
             .build()
         OkHttpClient.Builder().followRedirects(true).build().newCall(request).execute().use { response ->
             if (!response.isSuccessful) error("APK download failed: ${response.code}")
-            response.body?.byteStream()?.use { input -> destination.outputStream().use { output -> input.copyTo(output) } }
+            response.body?.byteStream()?.use { input -> UpdateApkFile.writeCompleted(destination, input) }
                 ?: error("APK download returned an empty body")
         }
         return destination
