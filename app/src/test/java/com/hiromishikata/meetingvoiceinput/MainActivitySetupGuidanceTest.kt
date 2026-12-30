@@ -111,6 +111,18 @@ class MainActivitySetupGuidanceTest {
         assertEquals(SettingsActivity::class.java.name, shadowOf(activity).nextStartedActivity.component?.className)
     }
 
+    @Test
+    fun permanentlyDeniedMicrophoneShowsAppInfoPermissionAction() {
+        setState(StateCase(true, false, true, true, true, LastOsScreen.NONE, false, "", "", "", false))
+        SetupGuidancePreferences(context).microphoneDeniedPermanently = true
+
+        val activity = Robolectric.buildActivity(MainActivity::class.java).create().start().resume().get()
+        val views = findViews(activity.window.decorView)
+
+        assertTrue(views.any { it is TextView && it.text.toString() == "Allow permissions" })
+        assertEquals("Open app info", views.filterIsInstance<Button>().single().text.toString())
+    }
+
     private fun setState(state: StateCase) {
         SpeechRecognizerStatusShadow.recognitionAvailable = state.speechAvailable
         val application = context.applicationContext as Application

@@ -19,6 +19,10 @@ class SetupGuidancePlannerTest {
             complete to SetupGuidanceStep.SPEECH_TEST,
             SetupGuidanceState(false, false, false, false, false, LastOsScreen.ACCESSIBILITY_SETTINGS, true) to SetupGuidanceStep.SPEECH_UNAVAILABLE,
             SetupGuidanceState(true, false, true, true, true, LastOsScreen.NONE, true) to SetupGuidanceStep.ALLOW_MICROPHONE,
+            SetupGuidanceState(true, false, true, true, true, LastOsScreen.NONE, false, true, false) to SetupGuidanceStep.OPEN_APP_INFO_PERMISSIONS,
+            SetupGuidanceState(true, true, false, true, true, LastOsScreen.NONE, false, false, true) to SetupGuidanceStep.OPEN_APP_INFO_PERMISSIONS,
+            SetupGuidanceState(true, true, true, true, false, LastOsScreen.NONE, false, true, true) to SetupGuidanceStep.OPEN_ACCESSIBILITY_SETTINGS,
+            SetupGuidanceState(true, false, false, true, true, LastOsScreen.NONE, false, true, true) to SetupGuidanceStep.OPEN_APP_INFO_PERMISSIONS,
         )
 
         cases.forEach { (state, expected) ->

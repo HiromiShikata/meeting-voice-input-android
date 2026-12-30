@@ -40,4 +40,19 @@ class SetupGuidancePreferencesTest {
 
         assertEquals(LastOsScreen.NONE, SetupGuidancePreferences(context).lastOsScreen)
     }
+
+    @Test
+    fun defaultsAndPersistsPermanentPermissionDenialsAcrossInstances() {
+        context.getSharedPreferences("setup-guidance", Context.MODE_PRIVATE).edit().clear().commit()
+        val defaults = SetupGuidancePreferences(context)
+        assertEquals(false, defaults.microphoneDeniedPermanently)
+        assertEquals(false, defaults.notificationsDeniedPermanently)
+
+        defaults.microphoneDeniedPermanently = true
+        defaults.notificationsDeniedPermanently = true
+
+        val reloaded = SetupGuidancePreferences(context)
+        assertEquals(true, reloaded.microphoneDeniedPermanently)
+        assertEquals(true, reloaded.notificationsDeniedPermanently)
+    }
 }

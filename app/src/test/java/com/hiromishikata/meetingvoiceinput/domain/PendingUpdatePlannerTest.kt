@@ -11,6 +11,7 @@ class PendingUpdatePlannerTest {
             Triple(24, listOf("meeting-voice-input-24.apk", "meeting-voice-input-25.apk"), "meeting-voice-input-25.apk"),
             Triple(25, listOf("meeting-voice-input-24.apk", "meeting-voice-input-25.apk"), null),
             Triple(20, listOf("other.apk", "meeting-voice-input-x.apk", "meeting-voice-input-24.apk.part"), null),
+            Triple(20, listOf("meeting-voice-input-24.apk.part"), null),
             Triple(20, listOf("meeting-voice-input-01.apk", "meeting-voice-input-0.apk"), null),
             Triple(20, emptyList<String>(), null),
         )
