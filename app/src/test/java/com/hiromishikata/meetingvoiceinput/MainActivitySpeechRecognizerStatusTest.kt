@@ -27,10 +27,10 @@ class MainActivitySpeechRecognizerStatusTest {
     }
 
     @Test
-    fun rendersTheSpeechRecognizerAvailabilityStatus() {
+    fun rendersTheNextStepForSpeechRecognizerAvailability() {
         val cases = arrayOf(
-            true to "Speech recognizer: Available",
-            false to "Speech recognizer: Not available",
+            true to "Try voice input",
+            false to "Speech recognition is unavailable",
         )
 
         cases.forEach { (recognitionAvailable, expectedStatus) ->
@@ -39,13 +39,12 @@ class MainActivitySpeechRecognizerStatusTest {
             val status = findSpeechRecognizerStatus(activity.window.decorView).text.toString()
 
             assertEquals(expectedStatus, status)
-            assertFalse(status.contains("Japanese"))
-            assertFalse(status.contains("Supported"))
+            assertFalse(status.contains("Speech recognizer:"))
         }
     }
 
     private fun findSpeechRecognizerStatus(view: View): TextView {
-        if (view is TextView && (view.text.startsWith("Japanese recognition:") || view.text.startsWith("Speech recognizer:"))) {
+        if (view is TextView && (view.text.toString() == "Try voice input" || view.text.toString() == "Speech recognition is unavailable")) {
             return view
         }
         if (view is ViewGroup) {

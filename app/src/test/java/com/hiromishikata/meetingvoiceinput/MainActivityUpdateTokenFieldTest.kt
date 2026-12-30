@@ -22,8 +22,8 @@ class MainActivityUpdateTokenFieldTest {
     }
 
     @Test
-    fun showsTheOptionalUpdateTokenHintOnTheMainScreen() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+    fun showsTheOptionalUpdateTokenHintOnTheSettingsScreen() {
+        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val passwordEditTexts = mutableListOf<EditText>()
 

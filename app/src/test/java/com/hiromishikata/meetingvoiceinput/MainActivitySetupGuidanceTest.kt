@@ -1,0 +1,135 @@
+package com.hiromishikata.meetingvoiceinput
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
+import android.view.View
+import android.widget.Button
+import android.widget.EditText
+import android.widget.TextView
+import androidx.test.core.app.ApplicationProvider
+import androidx.work.testing.WorkManagerTestInitHelper
+import com.hiromishikata.meetingvoiceinput.adapter.storage.SetupGuidancePreferences
+import com.hiromishikata.meetingvoiceinput.domain.LastOsScreen
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+
+@RunWith(RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(shadows = [SpeechRecognizerStatusShadow::class, MainActivityPermissionShadow::class])
+class MainActivitySetupGuidanceTest {
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+
+    @Before
+    fun initializeWorkManagerAndSetupState() {
+        WorkManagerTestInitHelper.initializeTestWorkManager(context)
+        SpeechRecognizerStatusShadow.recognitionAvailable = true
+        shadowOf(context.packageManager).setCanRequestPackageInstalls(true)
+        Settings.Secure.putString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, "")
+        SetupGuidancePreferences(context).lastOsScreen = LastOsScreen.NONE
+        context.filesDir.resolve("updates").deleteRecursively()
+    }
+
+    @After
+    fun cleanPendingUpdates() {
+        context.filesDir.resolve("updates").deleteRecursively()
+    }
+
+    @Test
+    fun rendersOneActionForEveryStep() {
+        val installed = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
+        val cases = arrayOf(
+            StateCase(false, true, true, true, true, LastOsScreen.NONE, false, "Speech recognition is unavailable", "This phone cannot recognize speech, so voice input cannot work.", "Check again", false),
+            StateCase(true, false, true, true, true, LastOsScreen.NONE, false, "Allow microphone", "The app needs the microphone to hear your voice.", "Allow microphone", false),
+            StateCase(true, true, false, true, true, LastOsScreen.NONE, false, "Allow notifications", "Update notices appear as notifications.", "Allow notifications", false),
+            StateCase(true, true, true, false, true, LastOsScreen.NONE, false, "Allow updates from this app", "Next screen: turn on Allow from this source.", "Open settings", false),
+            StateCase(true, true, true, true, false, LastOsScreen.NONE, false, "Turn on voice input", "Next screen: tap Meeting Voice Input, then turn on Use Meeting Voice Input.", "Open accessibility settings", false),
+            StateCase(true, true, true, true, false, LastOsScreen.ACCESSIBILITY_SETTINGS, false, "Allow restricted settings", "Next screen: tap the menu at the top right, then tap Allow restricted settings.", "Open app info", false),
+            StateCase(true, true, true, true, true, LastOsScreen.NONE, true, "Update ready", "Version ${installed + 1} is ready to install.", "Install update", false),
+            StateCase(true, true, true, true, true, LastOsScreen.NONE, false, "Try voice input", "Tap Speak, then say one sentence.", "Speak", true),
+        )
+
+        cases.forEach { expected ->
+            context.filesDir.resolve("updates").deleteRecursively()
+            setState(expected)
+            if (expected.updateReady) {
+                context.filesDir.resolve("updates").mkdirs()
+                context.filesDir.resolve("updates/meeting-voice-input-${installed + 1}.apk").writeBytes(byteArrayOf())
+            }
+            val activity = Robolectric.buildActivity(MainActivity::class.java).create().start().resume().get()
+            val views = findViews(activity.window.decorView)
+            assertEquals(expected.title, views.filterIsInstance<TextView>().first { it.text.toString() == expected.title }.text.toString())
+            assertEquals(expected.instruction, views.filterIsInstance<TextView>().first { it.text.toString() == expected.instruction }.text.toString())
+            assertEquals(expected.button, views.filterIsInstance<Button>().single().text.toString())
+            assertTrue(views.none { it is EditText })
+            assertEquals(expected.settingsVisible, views.filterIsInstance<TextView>().any { it.text.toString() == "Settings" })
+            activity.finish()
+        }
+    }
+
+    @Test
+    fun followsTheDeniedAccessibilityFlowAfterReturningFromOsScreens() {
+        setState(StateCase(true, true, true, true, false, LastOsScreen.NONE, false, "", "", "", false))
+        val controller = Robolectric.buildActivity(MainActivity::class.java).create().start().resume()
+        val activity = controller.get()
+        assertEquals("Open accessibility settings", button(activity).text.toString())
+        button(activity).performClick()
+        assertEquals(Settings.ACTION_ACCESSIBILITY_SETTINGS, shadowOf(activity).nextStartedActivity.action)
+
+        controller.pause().resume()
+        assertEquals("Allow restricted settings", button(activity).text.toString())
+        button(activity).performClick()
+        assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, shadowOf(activity).nextStartedActivity.action)
+
+        controller.pause().resume()
+        assertEquals("Open accessibility settings", button(activity).text.toString())
+        Settings.Secure.putString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, serviceComponent())
+        controller.resume()
+        assertEquals("Speak", button(activity).text.toString())
+    }
+
+    @Test
+    fun settingsLinkOpensSettingsActivityOnTheSpeechTest() {
+        setState(StateCase(true, true, true, true, true, LastOsScreen.NONE, false, "", "", "", true))
+        val controller = Robolectric.buildActivity(MainActivity::class.java).create().start().resume()
+        val activity = controller.get()
+        findViews(activity.window.decorView).filterIsInstance<TextView>().first { it.text.toString() == "Settings" }.performClick()
+
+        assertEquals(SettingsActivity::class.java.name, shadowOf(activity).nextStartedActivity.component?.className)
+    }
+
+    private fun setState(state: StateCase) {
+        SpeechRecognizerStatusShadow.recognitionAvailable = state.speechAvailable
+        MainActivityPermissionShadow.grantedPermissions = buildSet {
+            if (state.microphoneAllowed) add(Manifest.permission.RECORD_AUDIO)
+            if (state.notificationsAllowed) add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        shadowOf(context.packageManager).setCanRequestPackageInstalls(state.unknownSourcesAllowed)
+        Settings.Secure.putString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, if (state.accessibilityEnabled) serviceComponent() else "")
+        SetupGuidancePreferences(context).lastOsScreen = state.lastOsScreen
+    }
+
+    private fun serviceComponent() = "${context.packageName}/com.hiromishikata.meetingvoiceinput.adapter.accessibility.DictationAccessibilityService"
+    private fun button(activity: MainActivity) = findViews(activity.window.decorView).filterIsInstance<Button>().single()
+    private fun findViews(view: View): List<View> = listOf(view) + if (view is android.view.ViewGroup) (0 until view.childCount).flatMap { findViews(view.getChildAt(it)) } else emptyList()
+    private data class StateCase(val speechAvailable: Boolean, val microphoneAllowed: Boolean, val notificationsAllowed: Boolean, val unknownSourcesAllowed: Boolean, val accessibilityEnabled: Boolean, val lastOsScreen: LastOsScreen, val updateReady: Boolean, val title: String, val instruction: String, val button: String, val settingsVisible: Boolean)
+}
+
+@org.robolectric.annotation.Implements(MainActivity::class)
+class MainActivityPermissionShadow {
+    companion object {
+        var grantedPermissions: Set<String> = emptySet()
+    }
+
+    @org.robolectric.annotation.Implementation
+    fun checkSelfPermission(permission: String): Int =
+        if (permission in grantedPermissions) android.content.pm.PackageManager.PERMISSION_GRANTED else android.content.pm.PackageManager.PERMISSION_DENIED
+}

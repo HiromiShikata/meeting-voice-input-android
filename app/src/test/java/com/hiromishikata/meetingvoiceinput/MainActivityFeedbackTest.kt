@@ -27,36 +27,28 @@ class MainActivityFeedbackTest {
     }
 
     @Test
-    fun showsAccessibilityGuidanceWhileTheServiceIsDisabled() {
+    fun showsTheNextAccessibilityStepWhileTheServiceIsDisabled() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
-                val guidance = findTextView(activity.window.decorView, "The accessibility service is off.")
-                assertEquals(View.VISIBLE, (guidance.parent as View).visibility)
-                assertTrue(findButton(activity.window.decorView, "Open app info") != null)
-                assertTrue(findButton(activity.window.decorView, "Open accessibility settings") != null)
+                assertEquals("Turn on voice input", findTextView(activity.window.decorView, "Turn on voice input").text.toString())
+                assertEquals("Open accessibility settings", findButton(activity.window.decorView, "Open accessibility settings").text.toString())
             }
         }
     }
 
     @Test
-    fun permissionButtonSaysWhichPermissionsAreAlreadyAllowed() {
+    fun microphonePermissionHasItsOwnNextAction() {
         val application = ApplicationProvider.getApplicationContext<Application>()
-        shadowOf(application).grantPermissions(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
-        shadowOf(application.packageManager).setCanRequestPackageInstalls(true)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
-                findButton(activity.window.decorView, "Allow microphone, notifications and unknown app installs").performClick()
-                assertEquals(
-                    "Already allowed: microphone, notifications, unknown app installs.",
-                    findTextView(activity.window.decorView, "Already allowed").text.toString(),
-                )
+                assertEquals("Allow microphone", findButton(activity.window.decorView, "Allow microphone").text.toString())
             }
         }
     }
 
     @Test
-    fun saveSettingsReportsARejectedTimeAndAConfirmedSave() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+    fun settingsScreenReportsARejectedTimeAndAConfirmedSave() {
+        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val time = findEditText(activity.window.decorView, "Update check time UTC (HH:MM)")
                 time.setText("25:00")
@@ -74,8 +66,8 @@ class MainActivityFeedbackTest {
     }
 
     @Test
-    fun checkForUpdatesNowReportsThatTheCheckStarted() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+    fun settingsScreenReportsThatTheCheckStarted() {
+        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 findButton(activity.window.decorView, "Check for updates now").performClick()
                 assertEquals(
@@ -87,13 +79,13 @@ class MainActivityFeedbackTest {
     }
 
     @Test
-    fun showsTheInstalledVersionAndTheResultOfTheLastUpdateCheck() {
+    fun settingsScreenShowsTheInstalledVersionAndTheResultOfTheLastUpdateCheck() {
         val application = ApplicationProvider.getApplicationContext<Application>()
         UpdatePreferences(application).apply {
             lastUpdateCheckMillis = 1767225600000L
             lastUpdateCheckResult = "Up to date. Latest release: v21."
         }
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val decor = activity.window.decorView
                 assertTrue(findTextView(decor, "Installed version:").text.toString().contains("versionCode"))

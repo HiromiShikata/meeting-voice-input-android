@@ -1,5 +1,7 @@
 package com.hiromishikata.meetingvoiceinput
 
+import android.Manifest
+import android.app.Application
 import android.view.View
 import android.widget.Button
 import android.widget.TextView
@@ -12,8 +14,11 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.Shadows.shadowOf
 
 @RunWith(RobolectricTestRunner::class)
+@Config(shadows = [SpeechRecognizerStatusShadow::class])
 class MainActivityAccessibilityGuideTest {
     @Before
     fun initializeWorkManager() {
@@ -22,23 +27,16 @@ class MainActivityAccessibilityGuideTest {
 
     @Test
     fun showsAccessibilityGuidanceInAndroidSixteenOrder() {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        SpeechRecognizerStatusShadow.recognitionAvailable = true
+        shadowOf(application).grantPermissions(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
+        shadowOf(application.packageManager).setCanRequestPackageInstalls(true)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val views = findViews(activity.window.decorView)
-                val guidance = views.filterIsInstance<TextView>().first { it.text.startsWith("The accessibility service is off.") }
-                assertEquals(
-                    "The accessibility service is off. Turn it on:\n" +
-                        "1. Tap Open accessibility settings and tap Meeting Voice Input under Downloaded apps. If App was denied access appears, tap Close. If it does not appear, turn on Use Meeting Voice Input, tap Allow, and you are done.\n" +
-                        "2. Tap Open app info, tap the menu at the top right, choose Allow restricted settings, and confirm with your fingerprint or PIN.\n" +
-                        "3. Tap Open accessibility settings, tap Meeting Voice Input, turn on Use Meeting Voice Input, and tap Allow.",
-                    guidance.text.toString(),
-                )
-                val buttons = views.filterIsInstance<Button>()
-                val accessibilityIndex = buttons.indexOfFirst { it.text.toString() == "Open accessibility settings" }
-                val appInfoIndex = buttons.indexOfFirst { it.text.toString() == "Open app info" }
-                assertTrue(accessibilityIndex >= 0)
-                assertTrue(appInfoIndex >= 0)
-                assertTrue(accessibilityIndex < appInfoIndex)
+                assertEquals("Turn on voice input", views.filterIsInstance<TextView>().first { it.text.toString() == "Turn on voice input" }.text.toString())
+                assertEquals(1, views.filterIsInstance<Button>().size)
+                assertEquals("Open accessibility settings", views.filterIsInstance<Button>().single().text.toString())
             }
         }
     }
