@@ -6,9 +6,9 @@ An Android app that inserts Japanese speech into a text field during a meeting.
 
 1. Download and install the APK from a GitHub Release.
 2. Open the app and follow the one next step shown on the main screen. Return to the app after each OS screen; it will show the next step.
-3. When setup is complete, tap "Speak" and say one sentence to test voice input.
+3. When setup is complete, tap "Speak" on the speech-test screen and say one sentence to check that the app hears you.
 4. Optional: open "Settings" from the speech-test screen to configure update checks and an update token. Updates work without a token.
-5. During a meeting, tap "Speak" and say one sentence to start voice input.
+5. During a meeting, tap the microphone button on the screen to start voice input and tap it again to stop.
 
 If the voice input target does not support text setting, the app switches to paste. This replaces the clipboard contents with the text being pasted.
 
