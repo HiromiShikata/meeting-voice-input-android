@@ -5,9 +5,9 @@ import org.junit.Test
 
 class UpdateTokenNoticesTest {
     @Test
-    fun tokenNoticeTextUsesTheUpdateTokenField() {
+    fun tokenNoticeTextNamesTheSettingsScreen() {
         assertEquals(
-            "GitHub rejected the update token. Enter a new token in the app's Update token field.",
+            "GitHub rejected the update token. Enter a new token on the Settings screen.",
             UpdateTokenNotices.textFor(UpdateTokenNotice.INVALID)
         )
     }

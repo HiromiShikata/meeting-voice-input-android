@@ -35,7 +35,11 @@ class MainActivitySetupGuidanceTest {
         SpeechRecognizerStatusShadow.recognitionAvailable = true
         shadowOf(context.packageManager).setCanRequestPackageInstalls(true)
         Settings.Secure.putString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, "")
-        SetupGuidancePreferences(context).lastOsScreen = LastOsScreen.NONE
+        SetupGuidancePreferences(context).apply {
+            lastOsScreen = LastOsScreen.NONE
+            microphoneDeniedPermanently = false
+            notificationsDeniedPermanently = false
+        }
         context.filesDir.resolve("updates").deleteRecursively()
     }
 
@@ -115,6 +119,18 @@ class MainActivitySetupGuidanceTest {
     fun permanentlyDeniedMicrophoneShowsAppInfoPermissionAction() {
         setState(StateCase(true, false, true, true, true, LastOsScreen.NONE, false, "", "", "", false))
         SetupGuidancePreferences(context).microphoneDeniedPermanently = true
+
+        val activity = Robolectric.buildActivity(MainActivity::class.java).create().start().resume().get()
+        val views = findViews(activity.window.decorView)
+
+        assertTrue(views.any { it is TextView && it.text.toString() == "Allow permissions" })
+        assertEquals("Open app info", views.filterIsInstance<Button>().single().text.toString())
+    }
+
+    @Test
+    fun permanentlyDeniedNotificationsShowsAppInfoPermissionAction() {
+        setState(StateCase(true, true, false, true, true, LastOsScreen.NONE, false, "", "", "", false))
+        SetupGuidancePreferences(context).notificationsDeniedPermanently = true
 
         val activity = Robolectric.buildActivity(MainActivity::class.java).create().start().resume().get()
         val views = findViews(activity.window.decorView)

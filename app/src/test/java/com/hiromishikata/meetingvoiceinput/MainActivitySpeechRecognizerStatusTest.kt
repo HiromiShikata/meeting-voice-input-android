@@ -59,6 +59,22 @@ class MainActivitySpeechRecognizerStatusTest {
         }
     }
 
+    @Test
+    fun showsSpeechErrorMessagesForKnownAndUnknownErrors() {
+        val cases = arrayOf(
+            SpeechRecognizer.ERROR_NO_MATCH to "No speech was heard. Tap Speak and say one sentence.",
+            SpeechRecognizer.ERROR_NETWORK to "Speech recognition needs an internet connection. Check it, then tap Speak.",
+            999 to "Speech recognition failed. Tap Speak to try again.",
+        )
+        SpeechRecognizerStatusShadow.recognitionAvailable = true
+        val activity = Robolectric.buildActivity(MainActivity::class.java).create().start().resume().get()
+
+        cases.forEach { (errorCode, expectedMessage) ->
+            activity.showSpeechError(errorCode)
+            assertEquals(expectedMessage, findText(activity.window.decorView, expectedMessage).text.toString())
+        }
+    }
+
     private fun findText(view: View, text: String): TextView {
         if (view is TextView && view.text.toString() == text) return view
         if (view is ViewGroup) {
