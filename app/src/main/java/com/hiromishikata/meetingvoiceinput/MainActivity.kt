@@ -29,6 +29,7 @@ import com.hiromishikata.meetingvoiceinput.domain.PendingUpdatePlanner
 import com.hiromishikata.meetingvoiceinput.domain.SetupGuidancePlanner
 import com.hiromishikata.meetingvoiceinput.domain.SetupGuidanceState
 import com.hiromishikata.meetingvoiceinput.domain.SetupGuidanceStep
+import com.hiromishikata.meetingvoiceinput.domain.SpeechErrorMessagePlanner
 
 class MainActivity : AppCompatActivity() {
     private lateinit var preferences: SetupGuidancePreferences
@@ -137,7 +138,7 @@ class MainActivity : AppCompatActivity() {
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
             }
             SetupGuidanceStep.INSTALL_UPDATE -> {
-                val versionCode = pendingFileName?.let { Regex("^meeting-voice-input-([1-9][0-9]*)\\.apk$").matchEntire(it)?.groupValues?.get(1)?.toIntOrNull() } ?: 0
+                val versionCode = pendingFileName?.let(PendingUpdatePlanner::versionCodeOf) ?: 0
                 Display("Update ready", "Version $versionCode is ready to install.", "Install update") { installPendingUpdate(pendingFileName) }
             }
             SetupGuidanceStep.SPEECH_TEST -> Display("Try voice input", "Tap Speak, then say one sentence.", "Speak") { startSpeechRecognition() }
@@ -175,9 +176,7 @@ class MainActivity : AppCompatActivity() {
                 override fun onBufferReceived(buffer: ByteArray?) = Unit
                 override fun onEndOfSpeech() = Unit
                 override fun onError(error: Int) {
-                    result.text = com.hiromishikata.meetingvoiceinput.domain.SpeechErrorMessagePlanner.messageFor(
-                        com.hiromishikata.meetingvoiceinput.domain.SpeechErrorMessagePlanner.failureFor(error),
-                    )
+                    showSpeechError(error)
                 }
                 override fun onEvent(eventType: Int, params: Bundle?) = Unit
                 override fun onPartialResults(partialResults: Bundle?) = Unit
@@ -189,6 +188,10 @@ class MainActivity : AppCompatActivity() {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             })
         }
+    }
+
+    internal fun showSpeechError(errorCode: Int) {
+        result.text = SpeechErrorMessagePlanner.messageFor(SpeechErrorMessagePlanner.failureFor(errorCode))
     }
 
     private fun isServiceEnabled(): Boolean {
