@@ -199,6 +199,19 @@ class MainActivitySetupGuidanceTest {
     }
 
     @Test
+    fun accessibilityOsTargetUsesAccessibilityServiceIcon() {
+        setState(StateCase(true, true, true, true, false, LastOsScreen.NONE, false, "", "", "", false))
+        val activity = Robolectric.buildActivity(MainActivity::class.java).create().start().resume().get()
+        val component = ComponentName(context, "${context.packageName}.adapter.accessibility.DictationAccessibilityService")
+        val serviceInfo = context.packageManager.getServiceInfo(component, 0)
+        val target = findViews(activity.window.decorView).single { it.visibility == View.VISIBLE && it.tag == "osTarget" }
+        val imageView = findViews(target).filterIsInstance<ImageView>().single { it.visibility == View.VISIBLE }
+
+        assertTrue(serviceInfo.icon != 0)
+        assertEquals(serviceInfo.icon, shadowOf(imageView.drawable).createdFromResId)
+    }
+
+    @Test
     fun disallowedUnknownSourcesModeDoesNotReturnToMainActivity() {
         setState(StateCase(true, true, true, false, true, LastOsScreen.NONE, false, "", "", "", false))
         val controller = Robolectric.buildActivity(MainActivity::class.java).create().start().resume()
