@@ -125,7 +125,7 @@ class MainActivity : AppCompatActivity() {
                 preferences.lastOsScreen = LastOsScreen.UNKNOWN_SOURCES_SETTINGS
                 startActivity(UpdateInstallIntents.unknownAppSourcesSettingsIntent(packageName))
             }
-            SetupGuidanceStep.OPEN_ACCESSIBILITY_SETTINGS -> Display("Turn on voice input", "Next screen: tap Meeting Voice Input, turn on Use Meeting Voice Input, tap Allow, then go back. If access is denied, tap Close and go back.", "Open accessibility settings") {
+            SetupGuidanceStep.OPEN_ACCESSIBILITY_SETTINGS -> Display("Turn on voice input", "Next screen:\n1. Tap Meeting Voice Input\n2. Turn on Use Meeting Voice Input\n3. Tap Allow, then go back\nAccess denied? Tap Close, then go back", "Open accessibility settings") {
                 preferences.lastOsScreen = LastOsScreen.ACCESSIBILITY_SETTINGS
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }

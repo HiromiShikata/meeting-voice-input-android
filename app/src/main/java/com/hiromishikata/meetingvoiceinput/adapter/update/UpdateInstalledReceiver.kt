@@ -21,8 +21,8 @@ class UpdateInstalledReceiver : BroadcastReceiver() {
         if (state.microphoneAllowed && state.notificationsAllowed && state.unknownSourcesAllowed && state.accessibilityEnabled && state.speechTestPassed) return
 
         val manager = context.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel("updates", "Updates", NotificationManager.IMPORTANCE_DEFAULT))
-        manager.notify(3, NotificationCompat.Builder(context, "updates")
+        manager.createNotificationChannel(NotificationChannel("setup", "Setup", NotificationManager.IMPORTANCE_HIGH))
+        manager.notify(3, NotificationCompat.Builder(context, "setup")
             .setSmallIcon(android.R.drawable.stat_sys_warning)
             .setContentTitle("Update installed")
             .setContentText("Tap to finish setting up voice input.")
