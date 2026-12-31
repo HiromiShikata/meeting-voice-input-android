@@ -1,5 +1,6 @@
 package com.hiromishikata.meetingvoiceinput.adapter.presentation
 
+import android.content.ComponentName
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -38,11 +39,16 @@ class OsTargetView(private val context: Context, private val step: SetupGuidance
         gravity = Gravity.CENTER_VERTICAL
         isClickable = false
         addView(ImageView(context).apply {
-            setImageDrawable(context.applicationInfo.loadIcon(context.packageManager))
+            setImageDrawable(context.getDrawable(accessibilityServiceInfo().icon))
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(12) }
         })
         addView(osText(label))
     }
+
+    private fun accessibilityServiceInfo() = context.packageManager.getServiceInfo(
+        ComponentName(context, "${context.packageName}.adapter.accessibility.DictationAccessibilityService"),
+        0,
+    )
 
     private fun overflowGlyph(): TextView = osText("⋮").apply {
         textSize = 32f
