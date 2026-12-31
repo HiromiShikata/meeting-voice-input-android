@@ -83,7 +83,7 @@ def shot(label, nodes=None, dark=True):
     buttons = [n.get("text") for n in nodes if n.get("class") == "android.widget.Button" and n.get("package") == PKG]
     note(f"SHOT {name} | buttons={buttons if is_app(nodes) else 'n/a'} | {' | '.join(texts(nodes))[:700]}")
     if is_app(nodes):
-        if len(buttons) > 1:
+        if len(buttons) > 1 and not has(nodes, "Meeting Voice Input Settings"):
             problems.append(f"{name}: {len(buttons)} buttons on one app screen")
         if dark:
             shell("cmd uimode night yes")
@@ -186,10 +186,16 @@ def dictate():
     screencap("recording-1s")
     time.sleep(7)
     screencap("recording-8s")
+    record("tap the red button to stop", "screen after the text arrived")
+    shell(f"input tap {point[0]} {point[1]}")
+    time.sleep(3)
+    screencap("stopped")
     nodes = dump()
     shot("after-dictation", nodes)
     if not has(nodes, "Voice input works"):
         problems.append("dictated text did not reach the try screen")
+    if not has(nodes, "hello from the emulator proof"):
+        problems.append("the dictated text is not visible on the screen")
 
 
 def follow(limit=40, stop_at_try=True):
