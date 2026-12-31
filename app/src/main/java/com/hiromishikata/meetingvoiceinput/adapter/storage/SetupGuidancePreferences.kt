@@ -30,5 +30,12 @@ class SetupGuidancePreferences(context: Context) {
         get() = preferences.getBoolean("speechTestPassed", false)
         set(value) {
             preferences.edit().putBoolean("speechTestPassed", value).apply()
+            if (!value) speechTestText = ""
+        }
+
+    var speechTestText: String
+        get() = preferences.getString("speechTestText", "").orEmpty()
+        set(value) {
+            preferences.edit().putString("speechTestText", value).apply()
         }
 }
