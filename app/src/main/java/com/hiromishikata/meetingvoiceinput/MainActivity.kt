@@ -30,7 +30,6 @@ import com.hiromishikata.meetingvoiceinput.domain.PendingUpdatePlanner
 import com.hiromishikata.meetingvoiceinput.domain.SetupGuidancePlanner
 import com.hiromishikata.meetingvoiceinput.domain.SetupGuidanceState
 import com.hiromishikata.meetingvoiceinput.domain.SetupGuidanceStep
-import com.hiromishikata.meetingvoiceinput.domain.SpeechErrorMessagePlanner
 
 class MainActivity : AppCompatActivity() {
     private lateinit var preferences: SetupGuidancePreferences
@@ -182,10 +181,6 @@ class MainActivity : AppCompatActivity() {
         val file = filesDir.resolve("updates").resolve(fileName)
         val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
         startActivity(UpdateInstallIntents.installActivity(this, uri))
-    }
-
-    internal fun showSpeechError(errorCode: Int) {
-        result.text = SpeechErrorMessagePlanner.messageFor(SpeechErrorMessagePlanner.failureFor(errorCode))
     }
 
     private fun isServiceEnabled(): Boolean {
