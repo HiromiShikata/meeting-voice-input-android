@@ -55,4 +55,15 @@ class SetupGuidancePreferencesTest {
         assertEquals(true, reloaded.microphoneDeniedPermanently)
         assertEquals(true, reloaded.notificationsDeniedPermanently)
     }
+
+    @Test
+    fun defaultsAndPersistsSpeechTestPassedAcrossInstances() {
+        context.getSharedPreferences("setup-guidance", Context.MODE_PRIVATE).edit().clear().commit()
+        val defaults = SetupGuidancePreferences(context)
+        assertEquals(false, defaults.speechTestPassed)
+
+        defaults.speechTestPassed = true
+
+        assertEquals(true, SetupGuidancePreferences(context).speechTestPassed)
+    }
 }

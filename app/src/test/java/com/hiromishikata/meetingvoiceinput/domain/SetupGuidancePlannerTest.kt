@@ -25,6 +25,7 @@ class SetupGuidancePlannerTest {
             SetupGuidanceState(true, false, false, true, true, LastOsScreen.NONE, false, true, true) to SetupGuidanceStep.OPEN_APP_INFO_PERMISSIONS,
             SetupGuidanceState(true, true, false, true, true, LastOsScreen.NONE, false, false, true) to SetupGuidanceStep.OPEN_APP_INFO_PERMISSIONS,
             SetupGuidanceState(true, true, true, true, true, LastOsScreen.NONE, false, false, true) to SetupGuidanceStep.SPEECH_TEST,
+            complete.copy(speechTestPassed = true) to SetupGuidanceStep.SPEECH_TEST_DONE,
         )
 
         cases.forEach { (state, expected) ->

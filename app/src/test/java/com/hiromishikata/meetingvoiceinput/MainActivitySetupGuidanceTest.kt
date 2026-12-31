@@ -39,6 +39,7 @@ class MainActivitySetupGuidanceTest {
             lastOsScreen = LastOsScreen.NONE
             microphoneDeniedPermanently = false
             notificationsDeniedPermanently = false
+            speechTestPassed = false
         }
         context.filesDir.resolve("updates").deleteRecursively()
     }
@@ -59,7 +60,7 @@ class MainActivitySetupGuidanceTest {
             StateCase(true, true, true, true, false, LastOsScreen.NONE, false, "Turn on voice input", "Next screen: tap Meeting Voice Input, then turn on Use Meeting Voice Input.", "Open accessibility settings", false),
             StateCase(true, true, true, true, false, LastOsScreen.ACCESSIBILITY_SETTINGS, false, "Allow restricted settings", "Next screen: tap the menu at the top right, then tap Allow restricted settings.", "Open app info", false),
             StateCase(true, true, true, true, true, LastOsScreen.NONE, true, "Update ready", "Version ${installed + 1} is ready to install.", "Install update", false),
-            StateCase(true, true, true, true, true, LastOsScreen.NONE, false, "Try voice input", "Tap Speak, then say one sentence.", "Speak", true),
+            StateCase(true, true, true, true, true, LastOsScreen.NONE, false, "Try voice input", "Tap the 🎙 button at the right edge to dictate one sentence.", null, true),
         )
 
         cases.forEach { expected ->
@@ -73,8 +74,16 @@ class MainActivitySetupGuidanceTest {
             val views = findViews(activity.window.decorView)
             assertEquals(expected.title, views.filterIsInstance<TextView>().first { it.text.toString() == expected.title }.text.toString())
             assertEquals(expected.instruction, views.filterIsInstance<TextView>().first { it.text.toString() == expected.instruction }.text.toString())
-            assertEquals(expected.button, views.filterIsInstance<Button>().single().text.toString())
-            assertTrue(views.none { it is EditText })
+            if (expected.button == null) {
+                assertEquals(View.GONE, views.filterIsInstance<Button>().single().visibility)
+                val editTexts = views.filterIsInstance<EditText>()
+                assertEquals(1, editTexts.size)
+                assertEquals(View.VISIBLE, editTexts.single().visibility)
+                assertTrue(editTexts.single().hasFocus())
+            } else {
+                assertEquals(expected.button, views.filterIsInstance<Button>().single().text.toString())
+                assertTrue(views.none { it is EditText })
+            }
             assertEquals(
                 expected.settingsVisible,
                 views.filterIsInstance<TextView>().any { it.text.toString() == "Settings" && it.visibility == View.VISIBLE },
@@ -102,7 +111,7 @@ class MainActivitySetupGuidanceTest {
         assertEquals("Open accessibility settings", button(activity).text.toString())
         Settings.Secure.putString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, serviceComponent())
         controller.resume()
-        assertEquals("Speak", button(activity).text.toString())
+        assertEquals(View.GONE, button(activity).visibility)
     }
 
     @Test
@@ -113,6 +122,53 @@ class MainActivitySetupGuidanceTest {
         findViews(activity.window.decorView).filterIsInstance<TextView>().first { it.text.toString() == "Settings" }.performClick()
 
         assertEquals(SettingsActivity::class.java.name, shadowOf(activity).nextStartedActivity.component?.className)
+    }
+
+    @Test
+    fun speechTestFinishesWhenNonBlankTextArrives() {
+        setState(StateCase(true, true, true, true, true, LastOsScreen.NONE, false, "", "", "", false))
+        val activity = Robolectric.buildActivity(MainActivity::class.java).create().start().resume().get()
+
+        val editText = findViews(activity.window.decorView).filterIsInstance<EditText>().single()
+        editText.setText("This is a dictated sentence.")
+
+        val views = findViews(activity.window.decorView)
+        assertTrue(views.any { it is TextView && it.text.toString() == "Voice input works" })
+        assertTrue(views.any { it is TextView && it.text.toString() == "Tap the 🎙 button in any app to dictate." })
+        assertEquals(View.GONE, button(activity).visibility)
+        assertEquals(View.GONE, editText.visibility)
+        assertTrue(SetupGuidancePreferences(context).speechTestPassed)
+    }
+
+    @Test
+    fun blankSpeechTestTextDoesNotFinishTheStep() {
+        listOf("", "   ").forEach { text ->
+            SetupGuidancePreferences(context).speechTestPassed = false
+            setState(StateCase(true, true, true, true, true, LastOsScreen.NONE, false, "", "", "", false))
+            val activity = Robolectric.buildActivity(MainActivity::class.java).create().start().resume().get()
+            val editText = findViews(activity.window.decorView).filterIsInstance<EditText>().single()
+            editText.setText(text)
+
+            assertTrue(findViews(activity.window.decorView).any { it is TextView && it.text.toString() == "Try voice input" })
+            assertEquals(View.VISIBLE, editText.visibility)
+            assertFalse(SetupGuidancePreferences(context).speechTestPassed)
+            activity.finish()
+        }
+    }
+
+    @Test
+    fun speechTestDonePersistsAcrossNewActivity() {
+        setState(StateCase(true, true, true, true, true, LastOsScreen.NONE, false, "", "", "", false))
+        val firstActivity = Robolectric.buildActivity(MainActivity::class.java).create().start().resume().get()
+        findViews(firstActivity.window.decorView).filterIsInstance<EditText>().single().setText("A dictated sentence.")
+        firstActivity.finish()
+
+        val secondActivity = Robolectric.buildActivity(MainActivity::class.java).create().start().resume().get()
+        val views = findViews(secondActivity.window.decorView)
+        assertTrue(views.any { it is TextView && it.text.toString() == "Voice input works" })
+        assertTrue(views.any { it is TextView && it.text.toString() == "Tap the 🎙 button in any app to dictate." })
+        assertEquals(View.GONE, button(secondActivity).visibility)
+        assertTrue(views.none { it is EditText && it.visibility == View.VISIBLE })
     }
 
     @Test
@@ -154,5 +210,5 @@ class MainActivitySetupGuidanceTest {
     private fun serviceComponent() = "${context.packageName}/com.hiromishikata.meetingvoiceinput.adapter.accessibility.DictationAccessibilityService"
     private fun button(activity: MainActivity) = findViews(activity.window.decorView).filterIsInstance<Button>().single()
     private fun findViews(view: View): List<View> = listOf(view) + if (view is android.view.ViewGroup) (0 until view.childCount).flatMap { findViews(view.getChildAt(it)) } else emptyList()
-    private data class StateCase(val speechAvailable: Boolean, val microphoneAllowed: Boolean, val notificationsAllowed: Boolean, val unknownSourcesAllowed: Boolean, val accessibilityEnabled: Boolean, val lastOsScreen: LastOsScreen, val updateReady: Boolean, val title: String, val instruction: String, val button: String, val settingsVisible: Boolean)
+    private data class StateCase(val speechAvailable: Boolean, val microphoneAllowed: Boolean, val notificationsAllowed: Boolean, val unknownSourcesAllowed: Boolean, val accessibilityEnabled: Boolean, val lastOsScreen: LastOsScreen, val updateReady: Boolean, val title: String, val instruction: String, val button: String?, val settingsVisible: Boolean)
 }
