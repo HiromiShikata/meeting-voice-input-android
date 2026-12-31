@@ -532,14 +532,22 @@ def capture_screens_screen(step, places):
 def run_screens():
     install("app-new.apk")
     launch()
-    permission_button = wait_until(lambda: find(dump(), "Allow microphone", False), 20, 1)
+    permission_button = wait_until(
+        lambda: find([node for node in dump() if node.get("class") == "android.widget.Button"], "Allow microphone", False),
+        20,
+        1,
+    )
     if not permission_button:
         problems.append("scenario e could not reach the permissions screen")
         return
     tap(permission_button, "permissions setup")
     for attempt in range(2):
         if attempt:
-            permission_button = wait_until(lambda: find(dump(), "Allow microphone", False), 20, 1)
+            permission_button = wait_until(
+                lambda: find([node for node in dump() if node.get("class") == "android.widget.Button"], "Allow microphone", False),
+                20,
+                1,
+            )
             if not permission_button:
                 problems.append("scenario e could not show the microphone permission button again")
                 return
@@ -576,7 +584,11 @@ def run_screens():
         problems.append("scenario e could not reach the accessibility screen")
     capture_screens_screen("accessibility", ("Meeting Voice Input",))
 
-    button = find(dump(), "Open accessibility settings", False)
+    button = find(
+        [node for node in dump() if node.get("class") == "android.widget.Button"],
+        "Open accessibility settings",
+        False,
+    )
     if not button:
         problems.append("scenario e could not open accessibility settings")
         return
