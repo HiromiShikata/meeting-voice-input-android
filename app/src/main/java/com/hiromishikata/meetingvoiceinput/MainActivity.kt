@@ -4,25 +4,17 @@ import android.Manifest
 import android.app.AppOpsManager
 import android.content.ComponentName
 import android.content.Intent
-import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
-import android.util.TypedValue
-import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
-import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.Space
 import android.widget.ScrollView
 import android.widget.TextView
-import kotlin.math.roundToInt
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
@@ -30,6 +22,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.hiromishikata.meetingvoiceinput.adapter.storage.SetupGuidanceStateReader
 import com.hiromishikata.meetingvoiceinput.adapter.storage.SetupGuidancePreferences
+import com.hiromishikata.meetingvoiceinput.adapter.presentation.OsTargetView
 import com.hiromishikata.meetingvoiceinput.adapter.update.UpdateInstallIntents
 import com.hiromishikata.meetingvoiceinput.adapter.update.UpdateScheduler
 import com.hiromishikata.meetingvoiceinput.domain.LastOsScreen
@@ -45,7 +38,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var actionButton: Button
     private lateinit var speechTestInput: EditText
     private lateinit var result: TextView
-    private lateinit var legacyStatus: TextView
     private lateinit var settingsLink: TextView
     private lateinit var content: LinearLayout
     private lateinit var stateReader: SetupGuidanceStateReader
@@ -86,13 +78,11 @@ class MainActivity : AppCompatActivity() {
             setText(preferences.speechTestText)
         }
         result = textView()
-        legacyStatus = textView().apply { visibility = View.GONE }
         settingsLink = textView("Settings")
         content.addView(title)
         content.addView(instruction)
         content.addView(actionButton)
         content.addView(result)
-        content.addView(legacyStatus)
         content.addView(settingsLink)
         setContentView(scroll)
         ViewCompat.requestApplyInsets(scroll)
@@ -168,12 +158,6 @@ class MainActivity : AppCompatActivity() {
         title.text = display.title
         instruction.text = display.instruction
         instruction.visibility = if (display.instruction.isEmpty()) View.GONE else View.VISIBLE
-        instruction.maxLines = 1
-        legacyStatus.text = when (step) {
-            SetupGuidanceStep.OPEN_ACCESSIBILITY_SETTINGS -> "Turn on voice input"
-            SetupGuidanceStep.OPEN_APP_INFO_PERMISSIONS -> "Allow permissions"
-            else -> ""
-        }
         actionButton.text = display.button.orEmpty()
         actionButton.setOnClickListener { display.action() }
         val osStep = step.takeIf {
@@ -182,8 +166,8 @@ class MainActivity : AppCompatActivity() {
                 it == SetupGuidanceStep.OPEN_APP_INFO_RESTRICTED_SETTINGS ||
                 it == SetupGuidanceStep.OPEN_APP_INFO_PERMISSIONS
         }
-        content.findViewWithTag<View>(OS_TARGET_TAG)?.let(content::removeView)
-        if (osStep != null) content.addView(OsTargetPresentation(this).build(osStep), content.indexOfChild(instruction))
+        content.findViewWithTag<View>("osTarget")?.let(content::removeView)
+        if (osStep != null) content.addView(OsTargetView(this, osStep).build(), content.indexOfChild(instruction))
         val isSpeechTest = step == SetupGuidanceStep.SPEECH_TEST
         val showSpeechTestInput = isSpeechTest || (step == SetupGuidanceStep.SPEECH_TEST_DONE && speechTestInput.text.isNotBlank())
         if (showSpeechTestInput && speechTestInput.parent == null) {
@@ -196,7 +180,6 @@ class MainActivity : AppCompatActivity() {
         actionButton.visibility = if (display.button == null) View.GONE else View.VISIBLE
         if (isSpeechTest) speechTestInput.requestFocus()
         result.text = if (step == SetupGuidanceStep.SPEECH_TEST) result.text else ""
-        result.visibility = if (step == SetupGuidanceStep.SPEECH_TEST) View.VISIBLE else View.GONE
         settingsLink.visibility = if (step == SetupGuidanceStep.SPEECH_TEST_DONE) View.VISIBLE else View.GONE
     }
 
@@ -235,90 +218,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private class OsTargetPresentation(private val activity: MainActivity) {
-        fun build(step: SetupGuidanceStep): View = LinearLayout(activity).apply {
-            tag = OS_TARGET_TAG
-            orientation = LinearLayout.VERTICAL
-            isClickable = false
-            isFocusable = false
-            setPadding(activity.dp(16), activity.dp(12), activity.dp(16), activity.dp(12))
-            background = GradientDrawable().apply {
-                setColor(Color.TRANSPARENT)
-                setStroke(activity.dp(1), activity.themeColor(android.R.attr.colorControlNormal))
-                cornerRadius = activity.dp(4).toFloat()
-            }
-            when (step) {
-                SetupGuidanceStep.OPEN_ACCESSIBILITY_SETTINGS -> addView(activity.osRow(true, "Meeting Voice Input"))
-                SetupGuidanceStep.OPEN_APP_INFO_RESTRICTED_SETTINGS -> {
-                    addView(activity.osRow(false, "⋮", true))
-                    addView(activity.osTextRow("Allow restricted settings"))
-                }
-                SetupGuidanceStep.OPEN_UNKNOWN_SOURCES_SETTINGS -> {
-                    addView(activity.osSwitchRow("Allow from this source"))
-                }
-                SetupGuidanceStep.OPEN_APP_INFO_PERMISSIONS -> addView(activity.osTextRow("Permissions"))
-                else -> Unit
-            }
-        }
-    }
-
-    private fun osRow(withIcon: Boolean, label: String, alignEnd: Boolean = false): LinearLayout = LinearLayout(this).apply {
-        gravity = Gravity.CENTER_VERTICAL
-        isClickable = false
-        if (withIcon) addView(ImageView(this@MainActivity).apply {
-            setImageDrawable(applicationInfo.loadIcon(packageManager))
-            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(12) }
-        })
-        if (alignEnd) addView(Space(this@MainActivity), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        addView(osText(label), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    }
-
-    private fun osTextRow(label: String): TextView = osText(label).apply {
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-    }
-
-    private fun osSwitchRow(label: String): LinearLayout = LinearLayout(this).apply {
-        gravity = Gravity.CENTER_VERTICAL
-        isClickable = false
-        addView(osText(label), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        addView(LinearLayout(this@MainActivity).apply {
-            background = GradientDrawable().apply {
-                setColor(Color.TRANSPARENT)
-                setStroke(dp(2), themeColor(android.R.attr.colorControlNormal))
-                cornerRadius = dp(16).toFloat()
-            }
-            isClickable = false
-            isFocusable = false
-            addView(View(this@MainActivity).apply {
-                background = GradientDrawable().apply {
-                    setColor(themeColor(android.R.attr.colorControlNormal))
-                    shape = GradientDrawable.OVAL
-                }
-                layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) }
-            })
-            layoutParams = LinearLayout.LayoutParams(dp(52), dp(32))
-        })
-    }
-
-    private fun osText(value: String): TextView = TextView(this).apply {
-        text = value
-        textSize = 24f
-        setTextColor(themeColor(android.R.attr.textColorPrimary))
-        isClickable = false
-        isFocusable = false
-    }
-
-    private fun themeColor(attribute: Int): Int {
-        val value = TypedValue()
-        theme.resolveAttribute(attribute, value, true)
-        return if (value.resourceId != 0) getColor(value.resourceId) else value.data
-    }
-
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).roundToInt()
-
     private data class Display(val title: String, val instruction: String, val button: String?, val action: () -> Unit)
 
-    companion object {
-        private const val OS_TARGET_TAG = "osTarget"
-    }
 }
