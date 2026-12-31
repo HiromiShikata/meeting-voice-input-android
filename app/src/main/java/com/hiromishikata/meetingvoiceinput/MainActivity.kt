@@ -10,6 +10,7 @@ import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.util.Log
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
@@ -191,6 +192,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     internal fun showSpeechError(errorCode: Int) {
+        Log.e("MainActivity", "Speech test failed with error code $errorCode")
         result.text = SpeechErrorMessagePlanner.messageFor(SpeechErrorMessagePlanner.failureFor(errorCode))
     }
 
