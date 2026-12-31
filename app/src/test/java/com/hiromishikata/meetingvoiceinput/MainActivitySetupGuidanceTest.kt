@@ -57,7 +57,7 @@ class MainActivitySetupGuidanceTest {
             StateCase(true, false, true, true, true, LastOsScreen.NONE, false, "Allow microphone", "The app needs the microphone to hear your voice.", "Allow microphone", false),
             StateCase(true, true, false, true, true, LastOsScreen.NONE, false, "Allow notifications", "Update notices appear as notifications.", "Allow notifications", false),
             StateCase(true, true, true, false, true, LastOsScreen.NONE, false, "Allow updates from this app", "Next screen: turn on Allow from this source, then go back.", "Open settings", false),
-            StateCase(true, true, true, true, false, LastOsScreen.NONE, false, "Turn on voice input", "Next screen: tap Meeting Voice Input, turn on Use Meeting Voice Input, tap Allow, then go back. If access is denied, tap Close and go back.", "Open accessibility settings", false),
+            StateCase(true, true, true, true, false, LastOsScreen.NONE, false, "Turn on voice input", "Next screen:\n1. Tap Meeting Voice Input\n2. Turn on Use Meeting Voice Input\n3. Tap Allow, then go back\nAccess denied? Tap Close, then go back", "Open accessibility settings", false),
             StateCase(true, true, true, true, false, LastOsScreen.ACCESSIBILITY_SETTINGS, false, "Allow restricted settings", "Next screen: tap the menu at the top right, tap Allow restricted settings, then go back.", "Open app info", false),
             StateCase(true, true, true, true, true, LastOsScreen.NONE, true, "Update ready", "Version ${installed + 1} is ready to install.", "Install update", false),
             StateCase(true, true, true, true, true, LastOsScreen.NONE, false, "Try voice input", "Tap the 🎙 button at the right edge to dictate one sentence.", null, false),

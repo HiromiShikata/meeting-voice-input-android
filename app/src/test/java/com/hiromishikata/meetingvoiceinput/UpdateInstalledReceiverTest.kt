@@ -64,8 +64,12 @@ class UpdateInstalledReceiverTest {
 
             val notification = shadowOf(notificationManager).getNotification(3)
             assertNotNull(notification)
-            assertEquals("updates", notification!!.channelId)
-            assertEquals("Updates", notificationManager.getNotificationChannel("updates")!!.name)
+            assertEquals("setup", notification!!.channelId)
+            assertEquals("Setup", notificationManager.getNotificationChannel("setup")!!.name)
+            assertEquals(
+                NotificationManager.IMPORTANCE_HIGH,
+                notificationManager.getNotificationChannel("setup")!!.importance,
+            )
             assertEquals("Update installed", notification.extras.getString(Notification.EXTRA_TITLE))
             assertEquals("Tap to finish setting up voice input.", notification.extras.getString(Notification.EXTRA_TEXT))
             assertEquals(true, notification.flags and Notification.FLAG_AUTO_CANCEL != 0)
