@@ -15,6 +15,7 @@ SERVER_LOG = OUT / "fake-server.log"
 presses = []
 shots = 0
 problems = []
+system_dark = False
 
 
 def note(line):
@@ -85,7 +86,7 @@ def shot(label, nodes=None, dark=True):
     if is_app(nodes):
         if len(buttons) > 1 and not has(nodes, "Meeting Voice Input Settings"):
             problems.append(f"{name}: {len(buttons)} buttons on one app screen")
-        if dark:
+        if dark and not system_dark:
             shell("cmd uimode night yes")
             time.sleep(3)
             screencap(f"{name}-dark")
@@ -131,8 +132,8 @@ def version_code():
     return int(found.group(1)) if found else 0
 
 
-def set_clock(clock):
-    day = shell("date -u -d @$(($(date +%s)+86400)) +%Y-%m-%d").strip()
+def set_clock(clock, days=1):
+    day = shell(f"date -u -d @$(($(date +%s)+{days * 86400})) +%Y-%m-%d").strip()
     target = int(subprocess.check_output(["date", "-u", "-d", f"{day} {clock}", "+%s"], text=True))
     shell("settings put global auto_time 0")
     time.sleep(5)
@@ -222,9 +223,12 @@ def follow(limit=40, stop_at_try=True):
                 dictate()
                 return flags
             buttons = [n for n in nodes if n.get("class") == "android.widget.Button"]
+            if not buttons:
+                pressable = [n for n in nodes if n.get("clickable") == "true" and n.get("package") == PKG]
+                buttons = pressable if len(pressable) == 1 else []
             if buttons:
                 shot(title, nodes)
-                tap(buttons[0], title)
+                tap(buttons[0], title, f"tap '{buttons[0].get('text') or buttons[0].get('content-desc') or title}'")
                 continue
         elif find(nodes, "While using the app") or (find(nodes, "Allow") and nodes[0].get("package", "").endswith("permissioncontroller")):
             shot("permission-dialog", nodes)
@@ -268,7 +272,7 @@ def follow(limit=40, stop_at_try=True):
             shot("service-page", nodes)
             if switches and switches[0].get("checked") != "true":
                 tap(find(nodes, "Use Meeting Voice Input", False), "OS service page")
-            else:
+            elif not is_app(dump()):
                 back("OS service page")
             continue
         elif has(nodes, "Force stop") or has(nodes, "App info"):
@@ -283,7 +287,8 @@ def follow(limit=40, stop_at_try=True):
             enabled = SERVICE.split("/")[0] in shell("settings get secure enabled_accessibility_services")
             shot("accessibility-list", nodes)
             if enabled:
-                back("OS accessibility list")
+                if not is_app(dump()):
+                    back("OS accessibility list")
             else:
                 tap(find(nodes, "Meeting Voice Input", False), "OS accessibility list")
             continue
@@ -317,6 +322,10 @@ def run_update():
         raise SystemExit("the old build's accessibility service did not stay enabled")
     start_server()
     set_clock("10:58:40")
+    update_by_notification()
+
+
+def update_by_notification():
     launch()
     shot("old-build-in-use", dark=False)
     shell("input keyevent KEYCODE_HOME")
@@ -324,24 +333,29 @@ def run_update():
         problems.append("notification existed before the check time")
     if not wait_until(notification_posted, 150):
         problems.append("update notification was not posted")
-        return
+        return len(presses)
     note(f"notification posted at device time {shell('date -u').strip()}; server log: {SERVER_LOG.read_text().strip()}")
     shell("cmd statusbar expand-notifications")
     time.sleep(2)
     nodes = dump()
     shot("update-notification", nodes)
+    preparation = len(presses)
     tap(find(nodes, "Updates are available", False), "notification shade")
     follow(stop_at_try=False)
     if not wait_until(lambda: version_code() == 24, 90):
         problems.append("the update was not installed")
-        return
+        return preparation
     note("installed versionCode 24")
     time.sleep(2)
     screencap("after-install-banner")
-    shell("input tap 540 220")
-    time.sleep(3)
+    opened_itself = is_app(dump())
+    if not opened_itself:
+        shell("input tap 540 220")
+        time.sleep(3)
     nodes = dump()
-    if is_app(nodes):
+    if opened_itself:
+        note("the app came to the front by itself after the install")
+    elif is_app(nodes):
         record("tap the 'Update installed' banner", "home screen")
     else:
         shot("after-install", nodes)
@@ -358,11 +372,12 @@ def run_update():
             record("open the app from its launcher icon (nothing on screen said to)", "home screen")
             launch()
     follow()
+    return preparation
 
 
-def install_through_downloads():
+def install_through_downloads(name="app-new.apk"):
     for _ in range(12):
-        if "pushed" in adb("push", str(APKS / "app-new.apk"), "/sdcard/Download/meeting-voice-input.apk") or shell("ls /sdcard/Download/meeting-voice-input.apk").strip().endswith(".apk"):
+        if "pushed" in adb("push", str(APKS / name), "/sdcard/Download/meeting-voice-input.apk") or shell("ls /sdcard/Download/meeting-voice-input.apk").strip().endswith(".apk"):
             break
         time.sleep(5)
     shell("am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/meeting-voice-input.apk")
@@ -402,6 +417,54 @@ def run_restricted():
     flags = follow()
     if not flags["denied"]:
         problems.append("the Restricted Setting block did not appear")
+
+
+def run_phone_state():
+    global system_dark
+    start_server()
+    set_clock("09:00:00")
+    install_through_downloads("app-old.apk")
+    for permission in ("RECORD_AUDIO", "POST_NOTIFICATIONS"):
+        shell(f"pm grant {PKG} android.permission.{permission}")
+    shell(f"appops set {PKG} REQUEST_INSTALL_PACKAGES allow")
+    shell("input keyevent KEYCODE_HOME")
+    launch()
+    button = None
+    for _ in range(4):
+        nodes = dump()
+        button = find(nodes, "Open accessibility settings")
+        if button:
+            break
+        shell("input swipe 500 1800 500 700 300")
+        time.sleep(2)
+    if not button:
+        raise SystemExit("preparation: v23 shows no way to the accessibility settings")
+    shot("v23-screen", nodes, dark=False)
+    tap(button, "v23 settings screen")
+    item = wait_until(lambda: find(dump(), "Meeting Voice Input", False), 20)
+    if not item:
+        raise SystemExit("preparation: the service is not in the accessibility list")
+    tap(item, "OS accessibility list")
+    nodes = dump()
+    shot("v23-access-denied", nodes)
+    if not has(nodes, "denied access"):
+        raise SystemExit("preparation: the Restricted Setting block did not appear on v23")
+    tap(find(nodes, "Close") or find(nodes, "OK"), "OS restricted setting dialog")
+    back("accessibility settings")
+    if not is_app(dump()):
+        raise SystemExit("preparation: Back did not return to v23")
+    if SERVICE.split("/")[0] in shell("settings get secure enabled_accessibility_services"):
+        raise SystemExit("preparation: the accessibility service is enabled")
+    shell("cmd uimode night yes")
+    system_dark = True
+    time.sleep(3)
+    shot("v23-after-denial-dark-theme")
+    set_clock("10:59:20", days=0)
+    preparation = update_by_notification()
+    for index, press in enumerate(presses):
+        note(f"{'PREPARATION' if index < preparation else 'FROM NOTIFICATION'} {press}")
+    note(f"PREPARATION PRESS COUNT {preparation}")
+    note(f"PRESS COUNT FROM UPDATE NOTIFICATION {len(presses) - preparation}")
 
 
 def run_check(app):
@@ -444,7 +507,7 @@ try:
     adb("wait-for-device")
     shell("input keyevent KEYCODE_WAKEUP")
     shell("wm dismiss-keyguard")
-    {"a": run_update, "b": run_restricted, "c-old": lambda: run_check("old"), "c-new": lambda: run_check("new")}[SCENARIO]()
+    {"a": run_update, "b": run_restricted, "d": run_phone_state, "c-old": lambda: run_check("old"), "c-new": lambda: run_check("new")}[SCENARIO]()
 except (Exception, SystemExit) as error:
     problems.append(f"driver stopped: {error}")
     note(traceback.format_exc())
