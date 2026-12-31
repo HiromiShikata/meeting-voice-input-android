@@ -73,7 +73,7 @@ if kind == "new":
 '''
     sessions.write_text(text[:start] + fake)
     replace(
-        package / "MainActivity.kt",
-        "speechRecognitionAvailable = SpeechRecognizer.isRecognitionAvailable(this),",
+        package / "adapter/storage/SetupGuidanceStateReader.kt",
+        "speechRecognitionAvailable = SpeechRecognizer.isRecognitionAvailable(context),",
         "speechRecognitionAvailable = true,",
     )
