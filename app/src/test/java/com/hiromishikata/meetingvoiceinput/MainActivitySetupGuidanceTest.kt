@@ -56,9 +56,9 @@ class MainActivitySetupGuidanceTest {
             StateCase(false, true, true, true, true, LastOsScreen.NONE, false, "Speech recognition is unavailable", "This phone cannot recognize speech, so voice input cannot work.", "Check again", false),
             StateCase(true, false, true, true, true, LastOsScreen.NONE, false, "Allow microphone", "The app needs the microphone to hear your voice.", "Allow microphone", false),
             StateCase(true, true, false, true, true, LastOsScreen.NONE, false, "Allow notifications", "Update notices appear as notifications.", "Allow notifications", false),
-            StateCase(true, true, true, false, true, LastOsScreen.NONE, false, "Allow updates from this app", "Next screen: turn on Allow from this source.", "Open settings", false),
-            StateCase(true, true, true, true, false, LastOsScreen.NONE, false, "Turn on voice input", "Next screen: tap Meeting Voice Input, then turn on Use Meeting Voice Input.", "Open accessibility settings", false),
-            StateCase(true, true, true, true, false, LastOsScreen.ACCESSIBILITY_SETTINGS, false, "Allow restricted settings", "Next screen: tap the menu at the top right, then tap Allow restricted settings.", "Open app info", false),
+            StateCase(true, true, true, false, true, LastOsScreen.NONE, false, "Allow updates from this app", "Next screen: turn on Allow from this source, then go back.", "Open settings", false),
+            StateCase(true, true, true, true, false, LastOsScreen.NONE, false, "Turn on voice input", "Next screen: tap Meeting Voice Input, turn on Use Meeting Voice Input, tap Allow, then go back. If access is denied, tap Close and go back.", "Open accessibility settings", false),
+            StateCase(true, true, true, true, false, LastOsScreen.ACCESSIBILITY_SETTINGS, false, "Allow restricted settings", "Next screen: tap the menu at the top right, tap Allow restricted settings, then go back.", "Open app info", false),
             StateCase(true, true, true, true, true, LastOsScreen.NONE, true, "Update ready", "Version ${installed + 1} is ready to install.", "Install update", false),
             StateCase(true, true, true, true, true, LastOsScreen.NONE, false, "Try voice input", "Tap the 🎙 button at the right edge to dictate one sentence.", null, false),
         )
@@ -147,13 +147,16 @@ class MainActivitySetupGuidanceTest {
         val activity = Robolectric.buildActivity(MainActivity::class.java).create().start().resume().get()
 
         val editText = findViews(activity.window.decorView).filterIsInstance<EditText>().single()
+        assertFalse(editText.showSoftInputOnFocus)
+        assertTrue(editText.hasFocus())
         editText.setText("This is a dictated sentence.")
 
         val views = findViews(activity.window.decorView)
         assertTrue(views.any { it is TextView && it.text.toString() == "Voice input works" })
-        assertTrue(views.any { it is TextView && it.text.toString() == "Tap the 🎙 button in any app to dictate." })
+        assertTrue(views.any { it is TextView && it.text.toString() == "Tap 🎙 in any app to dictate, and tap 🔴 to stop." })
         assertEquals(View.GONE, button(activity).visibility)
-        assertEquals(View.GONE, editText.visibility)
+        assertEquals(View.VISIBLE, editText.visibility)
+        assertEquals("This is a dictated sentence.", editText.text.toString())
         assertTrue(SetupGuidancePreferences(context).speechTestPassed)
     }
 
@@ -183,9 +186,9 @@ class MainActivitySetupGuidanceTest {
         val secondActivity = Robolectric.buildActivity(MainActivity::class.java).create().start().resume().get()
         val views = findViews(secondActivity.window.decorView)
         assertTrue(views.any { it is TextView && it.text.toString() == "Voice input works" })
-        assertTrue(views.any { it is TextView && it.text.toString() == "Tap the 🎙 button in any app to dictate." })
+        assertTrue(views.any { it is TextView && it.text.toString() == "Tap 🎙 in any app to dictate, and tap 🔴 to stop." })
         assertEquals(View.GONE, button(secondActivity).visibility)
-        assertTrue(views.none { it is EditText && it.visibility == View.VISIBLE })
+        assertEquals("A dictated sentence.", views.filterIsInstance<EditText>().single { it.visibility == View.VISIBLE }.text.toString())
     }
 
     @Test
