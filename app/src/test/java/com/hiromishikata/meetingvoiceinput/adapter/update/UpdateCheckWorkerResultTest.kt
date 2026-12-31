@@ -8,17 +8,20 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.workDataOf
 import com.hiromishikata.meetingvoiceinput.adapter.storage.UpdatePreferences
+import com.hiromishikata.meetingvoiceinput.SettingsActivity
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowNotificationManager
 
 @RunWith(RobolectricTestRunner::class)
 class UpdateCheckWorkerResultTest {
@@ -71,6 +74,29 @@ class UpdateCheckWorkerResultTest {
             runBlocking { worker.doWork() }
             assertEquals(case.expectedResult, UpdatePreferences(context).lastUpdateCheckResult)
         }
+    }
+
+    @Test
+    fun tokenProblemNotificationOpensSettingsActivity() {
+        val notificationManager = context.getSystemService(NotificationManager::class.java)
+        ShadowNotificationManager.reset()
+        shadowOf(notificationManager).setNotificationsEnabled(true)
+        shadowOf(context.applicationContext as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        UpdatePreferences(context).updateToken = "stored-token"
+        server.enqueue(MockResponse().setResponseCode(401))
+
+        val worker = TestListenableWorkerBuilder<UpdateCheckWorker>(context)
+            .setInputData(workDataOf("immediate" to true))
+            .build()
+        runBlocking { worker.doWork() }
+
+        val notification = shadowOf(notificationManager).allNotifications.single()
+        val contentIntent = notification.contentIntent
+        assertNotNull(contentIntent)
+        assertEquals(
+            SettingsActivity::class.java.name,
+            shadowOf(contentIntent).savedIntent.component?.className,
+        )
     }
 
     @Test
