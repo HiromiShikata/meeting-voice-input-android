@@ -8,6 +8,7 @@ import android.speech.RecognitionListener
 import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Button
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.testing.WorkManagerTestInitHelper
@@ -46,7 +47,7 @@ class MainActivitySpeechRecognizerStatusTest {
     @Test
     fun rendersTheNextStepForSpeechRecognizerAvailability() {
         val cases = arrayOf(
-            true to ("Try voice input" to "Speak"),
+            true to ("Try voice input" to null),
             false to ("Speech recognition is unavailable" to "Check again"),
         )
 
@@ -54,11 +55,25 @@ class MainActivitySpeechRecognizerStatusTest {
             SpeechRecognizerStatusShadow.recognitionAvailable = recognitionAvailable
             val activity = Robolectric.buildActivity(MainActivity::class.java).create().start().resume().get()
             val title = findText(activity.window.decorView, expected.first)
-            val button = findText(activity.window.decorView, expected.second)
+            val button = expected.second?.let { findText(activity.window.decorView, it) }
 
             assertEquals(expected.first, title.text.toString())
-            assertEquals(expected.second, button.text.toString())
+            if (expected.second == null) {
+                assertEquals(View.GONE, findButton(activity.window.decorView).visibility)
+            } else {
+                assertEquals(expected.second, button!!.text.toString())
+            }
         }
+    }
+
+    private fun findButton(view: View): Button {
+        if (view is Button) return view
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) {
+                try { return findButton(view.getChildAt(index)) } catch (_: IllegalStateException) { }
+            }
+        }
+        error("no button")
     }
 
     private fun findText(view: View, text: String): TextView {
