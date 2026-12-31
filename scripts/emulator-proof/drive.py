@@ -296,8 +296,15 @@ def run_update():
     for permission in ("RECORD_AUDIO", "POST_NOTIFICATIONS"):
         shell(f"pm grant {PKG} android.permission.{permission}")
     shell(f"appops set {PKG} REQUEST_INSTALL_PACKAGES allow")
-    shell(f"settings put secure enabled_accessibility_services {SERVICE}")
-    shell("settings put secure accessibility_enabled 1")
+    def service_bound():
+        shell(f"settings put secure enabled_accessibility_services {SERVICE}")
+        shell("settings put secure accessibility_enabled 1")
+        time.sleep(8)
+        enabled = PKG in shell("settings get secure enabled_accessibility_services")
+        return enabled and overlay_point()
+
+    if not wait_until(service_bound, 60):
+        raise SystemExit("the old build's accessibility service did not stay enabled")
     start_server()
     set_clock("10:59:00")
     launch()
