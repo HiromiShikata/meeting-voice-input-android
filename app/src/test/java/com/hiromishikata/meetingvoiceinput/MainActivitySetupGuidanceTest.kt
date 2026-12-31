@@ -8,8 +8,10 @@ import android.app.Application
 import android.provider.Settings
 import android.view.WindowManager
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.testing.WorkManagerTestInitHelper
@@ -42,6 +44,7 @@ class MainActivitySetupGuidanceTest {
             microphoneDeniedPermanently = false
             notificationsDeniedPermanently = false
             speechTestPassed = false
+            context.getSharedPreferences("setup-guidance", Context.MODE_PRIVATE).edit().putBoolean("awaitingAccessibilityEnable", false).commit()
         }
         context.filesDir.resolve("updates").deleteRecursively()
     }
@@ -71,9 +74,9 @@ class MainActivitySetupGuidanceTest {
             StateCase(false, true, true, true, true, LastOsScreen.NONE, false, "Speech recognition is unavailable", "This phone cannot recognize speech, so voice input cannot work.", "Check again", false),
             StateCase(true, false, true, true, true, LastOsScreen.NONE, false, "Allow microphone", "The app needs the microphone to hear your voice.", "Allow microphone", false),
             StateCase(true, true, false, true, true, LastOsScreen.NONE, false, "Allow notifications", "Update notices appear as notifications.", "Allow notifications", false),
-            StateCase(true, true, true, false, true, LastOsScreen.NONE, false, "Allow updates from this app", "Next screen: turn on Allow from this source, then go back.", "Open settings", false),
-            StateCase(true, true, true, true, false, LastOsScreen.NONE, false, "Turn on voice input", "Next screen:\n1. Tap Meeting Voice Input\n2. Turn on Use Meeting Voice Input\n3. Tap Allow, then go back\nAccess denied? Tap Close, then go back", "Open accessibility settings", false),
-            StateCase(true, true, true, true, false, LastOsScreen.ACCESSIBILITY_SETTINGS, false, "Allow restricted settings", "Next screen: tap the menu at the top right, tap Allow restricted settings, then go back.", "Open app info", false),
+            StateCase(true, true, true, false, true, LastOsScreen.NONE, false, "On the next screen, tap", "", "Open settings", false),
+            StateCase(true, true, true, true, false, LastOsScreen.NONE, false, "On the next screen, tap", "Access denied? Tap Close, then press Back.", "Open accessibility settings", false),
+            StateCase(true, true, true, true, false, LastOsScreen.ACCESSIBILITY_SETTINGS, false, "On the next screen, tap", "Then press Back.", "Open app info", false),
             StateCase(true, true, true, true, true, LastOsScreen.NONE, true, "Update ready", "Version ${installed + 1} is ready to install.", "Install update", false),
             StateCase(true, true, true, true, true, LastOsScreen.NONE, false, "Try voice input", "Tap the 🎙 button at the right edge to dictate one sentence.", null, false),
         )
@@ -87,8 +90,12 @@ class MainActivitySetupGuidanceTest {
             }
             val activity = Robolectric.buildActivity(MainActivity::class.java).create().start().resume().get()
             val views = findViews(activity.window.decorView)
-            assertEquals(expected.title, views.filterIsInstance<TextView>().first { it.text.toString() == expected.title }.text.toString())
-            assertEquals(expected.instruction, views.filterIsInstance<TextView>().first { it.text.toString() == expected.instruction }.text.toString())
+            assertTrue(views.filterIsInstance<TextView>().any { it.text.toString() == expected.title })
+            if (expected.instruction.isEmpty()) {
+                assertTrue(views.filterIsInstance<TextView>().none { it.visibility == View.VISIBLE && it.text.toString().isEmpty() })
+            } else {
+                assertTrue(views.filterIsInstance<TextView>().any { it.text.toString() == expected.instruction })
+            }
             if (expected.button == null) {
                 assertEquals(View.GONE, views.filterIsInstance<Button>().single().visibility)
                 val editTexts = views.filterIsInstance<EditText>()
@@ -115,9 +122,10 @@ class MainActivitySetupGuidanceTest {
         assertEquals("Open accessibility settings", button(activity).text.toString())
         button(activity).performClick()
         assertEquals(Settings.ACTION_ACCESSIBILITY_SETTINGS, shadowOf(activity).nextStartedActivity.action)
+        assertTrue(context.getSharedPreferences("setup-guidance", Context.MODE_PRIVATE).getBoolean("awaitingAccessibilityEnable", false))
 
         controller.pause().resume()
-        assertEquals("Allow restricted settings", findViews(activity.window.decorView).filterIsInstance<TextView>().first { it.text.toString() == "Allow restricted settings" }.text.toString())
+        assertEquals("On the next screen, tap", findViews(activity.window.decorView).filterIsInstance<TextView>().first { it.text.toString() == "On the next screen, tap" }.text.toString())
         assertEquals("Open app info", button(activity).text.toString())
         button(activity).performClick()
         assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, shadowOf(activity).nextStartedActivity.action)
@@ -127,6 +135,64 @@ class MainActivitySetupGuidanceTest {
         Settings.Secure.putString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, serviceComponent())
         controller.resume()
         assertEquals(View.GONE, button(activity).visibility)
+    }
+
+    @Test
+    fun rendersOsTargetsAndKeepsOtherStepsWithoutTargets() {
+        val cases = listOf(
+            OsTargetCase(LastOsScreen.NONE, true, true, true, false, "Allow from this source", true, true),
+            OsTargetCase(LastOsScreen.NONE, true, true, false, false, "Meeting Voice Input", true, true),
+            OsTargetCase(LastOsScreen.ACCESSIBILITY_SETTINGS, true, true, false, false, "Allow restricted settings", true, false),
+            OsTargetCase(LastOsScreen.NONE, false, true, true, true, "Permissions", true, false),
+            OsTargetCase(LastOsScreen.NONE, true, true, true, true, null, false, false),
+        )
+
+        cases.forEach { expected ->
+            setState(StateCase(true, expected.microphoneAllowed, expected.notificationsAllowed, expected.unknownSourcesAllowed, expected.accessibilityEnabled, expected.lastOsScreen, false, "", "", "", false))
+            SetupGuidancePreferences(context).microphoneDeniedPermanently = !expected.microphoneAllowed
+            val activity = Robolectric.buildActivity(MainActivity::class.java).create().start().resume().get()
+            val views = findViews(activity.window.decorView)
+            val targets = views.filter { it.visibility == View.VISIBLE && it.tag == "osTarget" }
+
+            assertEquals(expected.hasTarget, targets.size == 1)
+            if (expected.hasTarget) {
+                val target = targets.single()
+                val targetViews = findViews(target)
+                assertTrue(targetViews.none { it.isClickable })
+                assertTrue(targetViews.filter { it.visibility == View.VISIBLE }.filterIsInstance<TextView>().all { it.textSize >= 24f && it.layoutParams.height == ViewGroup.LayoutParams.WRAP_CONTENT })
+                assertTrue(targetViews.filterIsInstance<TextView>().any { it.text.toString() == expected.targetText })
+                if (expected.hasImage) assertTrue(targetViews.filterIsInstance<ImageView>().any { it.drawable != null })
+            } else {
+                assertTrue(views.none { it.visibility == View.VISIBLE && it.tag == "osTarget" })
+            }
+            activity.finish()
+        }
+    }
+
+    @Test
+    fun accessibilitySettingsIntentCarriesServiceFragmentSelection() {
+        setState(StateCase(true, true, true, true, false, LastOsScreen.NONE, false, "", "", "", false))
+        val activity = Robolectric.buildActivity(MainActivity::class.java).create().start().resume().get()
+        button(activity).performClick()
+
+        val intent = shadowOf(activity).nextStartedActivity
+        val component = ComponentName(context, "${context.packageName}.adapter.accessibility.DictationAccessibilityService")
+        assertEquals(Settings.ACTION_ACCESSIBILITY_SETTINGS, intent.action)
+        assertEquals(component.flattenToString(), intent.getStringExtra(":settings:fragment_args_key"))
+        assertEquals(component.flattenToString(), intent.getBundleExtra(":settings:show_fragment_args")?.getString(":settings:fragment_args_key"))
+    }
+
+    @Test
+    fun disallowedUnknownSourcesModeDoesNotReturnToMainActivity() {
+        setState(StateCase(true, true, true, false, true, LastOsScreen.NONE, false, "", "", "", false))
+        val controller = Robolectric.buildActivity(MainActivity::class.java).create().start().resume()
+        val activity = controller.get()
+        button(activity).performClick()
+
+        assertEquals(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, shadowOf(activity).nextStartedActivity.action)
+        shadowOf(context.packageManager).setCanRequestPackageInstalls(false)
+        controller.pause().resume()
+        assertEquals("Open settings", button(activity).text.toString())
     }
 
     @Test
@@ -245,5 +311,6 @@ class MainActivitySetupGuidanceTest {
     private fun serviceComponent() = "${context.packageName}/com.hiromishikata.meetingvoiceinput.adapter.accessibility.DictationAccessibilityService"
     private fun button(activity: MainActivity) = findViews(activity.window.decorView).filterIsInstance<Button>().single()
     private fun findViews(view: View): List<View> = listOf(view) + if (view is android.view.ViewGroup) (0 until view.childCount).flatMap { findViews(view.getChildAt(it)) } else emptyList()
+    private data class OsTargetCase(val lastOsScreen: LastOsScreen, val microphoneAllowed: Boolean, val notificationsAllowed: Boolean, val unknownSourcesAllowed: Boolean, val accessibilityEnabled: Boolean, val targetText: String?, val hasTarget: Boolean, val hasImage: Boolean)
     private data class StateCase(val speechAvailable: Boolean, val microphoneAllowed: Boolean, val notificationsAllowed: Boolean, val unknownSourcesAllowed: Boolean, val accessibilityEnabled: Boolean, val lastOsScreen: LastOsScreen, val updateReady: Boolean, val title: String, val instruction: String, val button: String?, val settingsVisible: Boolean)
 }

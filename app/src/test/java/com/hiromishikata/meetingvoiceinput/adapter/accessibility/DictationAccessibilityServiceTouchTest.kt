@@ -14,9 +14,15 @@ import android.view.Gravity
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.TextView
+import androidx.test.core.app.ApplicationProvider
+import com.hiromishikata.meetingvoiceinput.MainActivity
+import com.hiromishikata.meetingvoiceinput.adapter.storage.SetupGuidancePreferences
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,6 +40,10 @@ class DictationAccessibilityServiceTouchTest {
 
     @Before
     fun setUp() {
+        SetupGuidancePreferences(ApplicationProvider.getApplicationContext()).apply {
+            speechTestPassed = false
+        }
+        ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("setup-guidance", Context.MODE_PRIVATE).edit().putBoolean("awaitingAccessibilityEnable", false).commit()
         DictationAccessibilityService.speechSessions = object : SpeechSessions {
             override fun isAvailable(context: Context) = true
             override fun create(context: Context, listener: RecognitionListener) = object : SpeechSession {
@@ -90,6 +100,48 @@ class DictationAccessibilityServiceTouchTest {
         })
 
         assertEquals("🔴", button.text.toString())
+    }
+
+    @Test
+    fun returnsToMainActivityWhenAccessibilityWasRequestedAndSetupIsUnfinished() {
+        val preferences = SetupGuidancePreferences(service)
+        service.getSharedPreferences("setup-guidance", Context.MODE_PRIVATE).edit().putBoolean("awaitingAccessibilityEnable", true).commit()
+        preferences.speechTestPassed = false
+
+        invoke("onServiceConnected")
+
+        val started = shadowOf(service.application).nextStartedActivity
+        assertNotNull(started)
+        assertEquals(MainActivity::class.java.name, started.component?.className)
+        assertEquals(
+            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP,
+            started.flags,
+        )
+        assertFalse(service.getSharedPreferences("setup-guidance", Context.MODE_PRIVATE).getBoolean("awaitingAccessibilityEnable", false))
+    }
+
+    @Test
+    fun doesNotReturnToMainActivityWhenAccessibilityOnlyReconnects() {
+        val preferences = SetupGuidancePreferences(service)
+        service.getSharedPreferences("setup-guidance", Context.MODE_PRIVATE).edit().putBoolean("awaitingAccessibilityEnable", false).commit()
+        preferences.speechTestPassed = false
+
+        invoke("onServiceConnected")
+
+        assertNull(shadowOf(service.application).nextStartedActivity)
+        assertFalse(service.getSharedPreferences("setup-guidance", Context.MODE_PRIVATE).getBoolean("awaitingAccessibilityEnable", false))
+    }
+
+    @Test
+    fun doesNotReturnToMainActivityAfterSetupIsComplete() {
+        val preferences = SetupGuidancePreferences(service)
+        service.getSharedPreferences("setup-guidance", Context.MODE_PRIVATE).edit().putBoolean("awaitingAccessibilityEnable", true).commit()
+        preferences.speechTestPassed = true
+
+        invoke("onServiceConnected")
+
+        assertNull(shadowOf(service.application).nextStartedActivity)
+        assertFalse(service.getSharedPreferences("setup-guidance", Context.MODE_PRIVATE).getBoolean("awaitingAccessibilityEnable", false))
     }
 
     @Test
