@@ -87,7 +87,7 @@ def shot(label, nodes=None, dark=True):
     if is_app(nodes):
         if len(buttons) > 1 and not has(nodes, "Meeting Voice Input Settings"):
             problems.append(f"{name}: {len(buttons)} buttons on one app screen")
-        if dark and not system_dark:
+        if dark and SCENARIO not in {"b", "d"} and not system_dark:
             shell("cmd uimode night yes")
             time.sleep(3)
             screencap(f"{name}-dark")
