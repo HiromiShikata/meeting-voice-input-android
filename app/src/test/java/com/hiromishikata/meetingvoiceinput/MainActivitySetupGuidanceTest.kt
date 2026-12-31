@@ -1,10 +1,12 @@
 package com.hiromishikata.meetingvoiceinput
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.app.Application
 import android.provider.Settings
+import android.view.WindowManager
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
@@ -47,6 +49,19 @@ class MainActivitySetupGuidanceTest {
     @After
     fun cleanPendingUpdates() {
         context.filesDir.resolve("updates").deleteRecursively()
+    }
+
+    @Test
+    fun declaresAlwaysHiddenSoftInputState() {
+        val activityInfo = context.packageManager.getActivityInfo(
+            ComponentName(context, MainActivity::class.java),
+            0,
+        )
+
+        assertEquals(
+            WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN,
+            activityInfo.softInputMode and WindowManager.LayoutParams.SOFT_INPUT_MASK_STATE,
+        )
     }
 
     @Test
