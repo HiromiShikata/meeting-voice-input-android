@@ -132,8 +132,8 @@ def version_code():
     return int(found.group(1)) if found else 0
 
 
-def set_clock(clock, days=1):
-    day = shell(f"date -u -d @$(($(date +%s)+{days * 86400})) +%Y-%m-%d").strip()
+def set_clock(clock):
+    day = shell("date -u -d @$(($(date +%s)+86400)) +%Y-%m-%d").strip()
     target = int(subprocess.check_output(["date", "-u", "-d", f"{day} {clock}", "+%s"], text=True))
     shell("settings put global auto_time 0")
     time.sleep(5)
@@ -375,7 +375,7 @@ def update_by_notification():
     return preparation
 
 
-def install_through_downloads(name="app-new.apk"):
+def install_through_downloads(name="app-new.apk", open_app=True):
     for _ in range(12):
         if "pushed" in adb("push", str(APKS / name), "/sdcard/Download/meeting-voice-input.apk") or shell("ls /sdcard/Download/meeting-voice-input.apk").strip().endswith(".apk"):
             break
@@ -406,6 +406,9 @@ def install_through_downloads(name="app-new.apk"):
     nodes = wait_until(step, 120, 1)
     if not nodes:
         raise SystemExit("installation through Downloads did not finish")
+    if not open_app:
+        shell("input keyevent KEYCODE_HOME")
+        return
     x, y = center(find(nodes, "Open"))
     shell(f"input tap {x} {y}")
     time.sleep(5)
@@ -422,12 +425,11 @@ def run_restricted():
 def run_phone_state():
     global system_dark
     start_server()
-    set_clock("09:00:00")
-    install_through_downloads("app-old.apk")
+    install_through_downloads("app-old.apk", open_app=False)
     for permission in ("RECORD_AUDIO", "POST_NOTIFICATIONS"):
         shell(f"pm grant {PKG} android.permission.{permission}")
     shell(f"appops set {PKG} REQUEST_INSTALL_PACKAGES allow")
-    shell("input keyevent KEYCODE_HOME")
+    set_clock("10:58:30")
 
     def in_front():
         if is_app(dump()):
@@ -468,7 +470,6 @@ def run_phone_state():
     system_dark = True
     time.sleep(3)
     shot("v23-after-denial-dark-theme")
-    set_clock("10:59:20", days=0)
     preparation = update_by_notification()
     for index, press in enumerate(presses):
         note(f"{'PREPARATION' if index < preparation else 'FROM NOTIFICATION'} {press}")
