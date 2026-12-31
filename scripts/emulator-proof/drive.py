@@ -174,6 +174,8 @@ def dictate():
     time.sleep(5)
     nodes = dump()
     shot("try-screen", nodes)
+    if "mInputShown=true" in shell("dumpsys input_method"):
+        problems.append("the soft keyboard is open on the try screen")
     time.sleep(8)
     point = wait_until(overlay_point, 20)
     if not point:
