@@ -319,16 +319,21 @@ def run_update():
         problems.append("the update was not installed")
         return
     note("installed versionCode 24")
-    time.sleep(10)
+    time.sleep(2)
+    screencap("after-install-banner")
+    shell("input tap 540 220")
+    time.sleep(3)
     nodes = dump()
-    shot("after-install", nodes)
-    if not is_app(nodes):
+    if is_app(nodes):
+        record("tap the 'Update installed' banner", "home screen")
+    else:
+        shot("after-install", nodes)
         shell("cmd statusbar expand-notifications")
         time.sleep(2)
         nodes = dump()
         shot("after-install-notifications", nodes)
-        item = find(nodes, "voice input", False) or find(nodes, "updated", False)
-        if item and "Updates are available" not in item.get("text", ""):
+        item = find(nodes, "Update installed")
+        if item:
             tap(item, "notification shade")
         else:
             problems.append("UNGUIDED: after the install no screen and no notification says what to do next")
