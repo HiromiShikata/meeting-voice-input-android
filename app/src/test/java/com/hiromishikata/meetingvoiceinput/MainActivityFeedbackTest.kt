@@ -42,7 +42,8 @@ class MainActivityFeedbackTest {
     fun showsTheNextAccessibilityStepWhileTheServiceIsDisabled() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
-                assertEquals("Turn on voice input", findTextView(activity.window.decorView, "Turn on voice input").text.toString())
+                assertEquals("On the next screen, tap", findVisibleTextView(activity.window.decorView, "On the next screen, tap").text.toString())
+                assertEquals("Meeting Voice Input", findVisibleTextView(activity.window.decorView, "Meeting Voice Input").text.toString())
                 assertEquals("Open accessibility settings", findButton(activity.window.decorView, "Open accessibility settings").text.toString())
             }
         }
@@ -113,6 +114,9 @@ class MainActivityFeedbackTest {
         val found = findViews(view).filterIsInstance<TextView>().firstOrNull { it.text.startsWith(prefix) }
         return requireNotNull(found) { "no text starting with $prefix" }
     }
+
+    private fun findVisibleTextView(view: View, text: String): TextView =
+        findViews(view).filterIsInstance<TextView>().first { it.visibility == View.VISIBLE && it.text.toString() == text }
 
     private fun findButton(view: View, label: String): Button {
         val found = findViews(view).filterIsInstance<Button>().firstOrNull { it.text.toString() == label }

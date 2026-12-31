@@ -143,16 +143,19 @@ class MainActivitySetupGuidanceTest {
     @Test
     fun rendersOsTargetsAndKeepsOtherStepsWithoutTargets() {
         val cases = listOf(
-            OsTargetCase(LastOsScreen.NONE, true, true, true, false, "Allow from this source", true, true),
-            OsTargetCase(LastOsScreen.NONE, true, true, false, false, "Meeting Voice Input", true, true),
-            OsTargetCase(LastOsScreen.ACCESSIBILITY_SETTINGS, true, true, false, false, "Allow restricted settings", true, false),
-            OsTargetCase(LastOsScreen.NONE, false, true, true, true, "Permissions", true, false),
+            OsTargetCase(LastOsScreen.NONE, true, true, false, true, "Allow from this source", true, true, ""),
+            OsTargetCase(LastOsScreen.NONE, true, true, true, false, "Meeting Voice Input", true, true, "Access denied? Tap Close, then press Back."),
+            OsTargetCase(LastOsScreen.ACCESSIBILITY_SETTINGS, true, true, true, false, "Allow restricted settings", true, false, "Then press Back."),
+            OsTargetCase(LastOsScreen.NONE, false, true, true, true, "Permissions", true, false, "Allow Microphone and Notifications, then press Back.", true),
             OsTargetCase(LastOsScreen.NONE, true, true, true, true, null, false, false),
         )
 
         cases.forEach { expected ->
             setState(StateCase(true, expected.microphoneAllowed, expected.notificationsAllowed, expected.unknownSourcesAllowed, expected.accessibilityEnabled, expected.lastOsScreen, false, "", "", "", false))
-            SetupGuidancePreferences(context).microphoneDeniedPermanently = !expected.microphoneAllowed
+            SetupGuidancePreferences(context).apply {
+                microphoneDeniedPermanently = expected.microphoneDeniedPermanently
+                notificationsDeniedPermanently = false
+            }
             val activity = Robolectric.buildActivity(MainActivity::class.java).create().start().resume().get()
             val views = findViews(activity.window.decorView)
             val targets = views.filter { it.visibility == View.VISIBLE && it.tag == "osTarget" }
@@ -165,6 +168,11 @@ class MainActivitySetupGuidanceTest {
                 assertTrue(targetViews.filter { it.visibility == View.VISIBLE }.filterIsInstance<TextView>().all { it.textSize >= 24f && it.layoutParams.height == ViewGroup.LayoutParams.WRAP_CONTENT })
                 assertTrue(targetViews.filterIsInstance<TextView>().any { it.text.toString() == expected.targetText })
                 if (expected.hasImage) assertTrue(targetViews.filterIsInstance<ImageView>().any { it.drawable != null })
+                assertTrue(views.filterIsInstance<TextView>().none { it.text.toString() == "Turn on voice input" || it.text.toString().matches(Regex("^\\s*\\d+[.)].*")) })
+                expected.instruction?.let { instruction ->
+                    val instructionView = views.filterIsInstance<TextView>().first { it.text.toString() == instruction }
+                    assertTrue(instructionView.maxLines > 1)
+                }
             } else {
                 assertTrue(views.none { it.visibility == View.VISIBLE && it.tag == "osTarget" })
             }
@@ -378,6 +386,6 @@ class MainActivitySetupGuidanceTest {
     private fun serviceComponent() = "${context.packageName}/com.hiromishikata.meetingvoiceinput.adapter.accessibility.DictationAccessibilityService"
     private fun button(activity: MainActivity) = findViews(activity.window.decorView).filterIsInstance<Button>().single()
     private fun findViews(view: View): List<View> = listOf(view) + if (view is android.view.ViewGroup) (0 until view.childCount).flatMap { findViews(view.getChildAt(it)) } else emptyList()
-    private data class OsTargetCase(val lastOsScreen: LastOsScreen, val microphoneAllowed: Boolean, val notificationsAllowed: Boolean, val unknownSourcesAllowed: Boolean, val accessibilityEnabled: Boolean, val targetText: String?, val hasTarget: Boolean, val hasImage: Boolean)
+    private data class OsTargetCase(val lastOsScreen: LastOsScreen, val microphoneAllowed: Boolean, val notificationsAllowed: Boolean, val unknownSourcesAllowed: Boolean, val accessibilityEnabled: Boolean, val targetText: String?, val hasTarget: Boolean, val hasImage: Boolean, val instruction: String? = null, val microphoneDeniedPermanently: Boolean = false)
     private data class StateCase(val speechAvailable: Boolean, val microphoneAllowed: Boolean, val notificationsAllowed: Boolean, val unknownSourcesAllowed: Boolean, val accessibilityEnabled: Boolean, val lastOsScreen: LastOsScreen, val updateReady: Boolean, val title: String, val instruction: String, val button: String?, val settingsVisible: Boolean)
 }

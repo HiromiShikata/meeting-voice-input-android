@@ -10,6 +10,7 @@ import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.testing.WorkManagerTestInitHelper
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,7 +37,7 @@ class MainActivityAccessibilityStatusTest {
         val controller = Robolectric.buildActivity(MainActivity::class.java).create().start().resume()
         val activity = controller.get()
 
-        assertEquals("Turn on voice input", accessibilityStatus(activity))
+        assertAccessibilityStep(activity)
 
         Settings.Secure.putString(
             application.contentResolver,
@@ -45,7 +46,7 @@ class MainActivityAccessibilityStatusTest {
         )
         controller.resume()
 
-        assertEquals("Try voice input", accessibilityStatus(activity))
+        assertEquals("Try voice input", visibleTextView(activity, "Try voice input").text.toString())
     }
 
     @Test
@@ -71,24 +72,29 @@ class MainActivityAccessibilityStatusTest {
             )
             val activity = Robolectric.buildActivity(MainActivity::class.java).create().start().resume().get()
 
-            assertEquals(
-                if (expectedEnabled) "Try voice input" else "Turn on voice input",
-                accessibilityStatus(activity),
-            )
+            if (expectedEnabled) {
+                assertEquals("Try voice input", visibleTextView(activity, "Try voice input").text.toString())
+            } else {
+                assertAccessibilityStep(activity)
+            }
         }
     }
 
-    private fun accessibilityStatus(activity: MainActivity): String =
-        findTextView(activity.window.decorView, "voice input").text.toString()
+    private fun assertAccessibilityStep(activity: MainActivity) {
+        assertEquals("On the next screen, tap", visibleTextView(activity, "On the next screen, tap").text.toString())
+        assertEquals("Meeting Voice Input", visibleTextView(activity, "Meeting Voice Input").text.toString())
+        assertEquals("Open accessibility settings", visibleTextView(activity, "Open accessibility settings").text.toString())
+        assertTrue(findViews(activity.window.decorView).any { it.visibility == View.VISIBLE && it.tag == "osTarget" })
+    }
 
-    private fun findTextView(view: View, prefix: String): TextView {
-        if (view is TextView && view.text.toString().contains(prefix)) return view
-        if (view is ViewGroup) {
-            for (index in 0 until view.childCount) {
-                val found = findTextView(view.getChildAt(index), prefix)
-                if (found.text.toString().contains(prefix)) return found
-            }
+    private fun visibleTextView(activity: MainActivity, text: String): TextView =
+        findViews(activity.window.decorView).filterIsInstance<TextView>().first {
+            it.visibility == View.VISIBLE && it.text.toString() == text
         }
-        return TextView(view.context)
+
+    private fun findViews(view: View): List<View> = listOf(view) + if (view is ViewGroup) {
+        (0 until view.childCount).flatMap { findViews(view.getChildAt(it)) }
+    } else {
+        emptyList()
     }
 }
