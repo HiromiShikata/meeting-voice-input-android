@@ -95,7 +95,12 @@ class MainActivitySetupGuidanceTest {
             val views = findViews(activity.window.decorView)
             assertTrue(views.filterIsInstance<TextView>().any { it.text.toString() == expected.title })
             if (expected.instruction.isEmpty()) {
-                assertTrue(views.filterIsInstance<TextView>().none { it.visibility == View.VISIBLE && it.text.toString().isEmpty() })
+                val target = views.single { it.visibility == View.VISIBLE && it.tag == "osTarget" }
+                val targetViews = findViews(target)
+                val textOutsideTarget = views.filterIsInstance<TextView>().filter {
+                    it.visibility == View.VISIBLE && it.text.toString().isNotEmpty() && it !in targetViews
+                }
+                assertTrue(textOutsideTarget.all { it.text.toString() == expected.title || it.text.toString() == expected.button })
             } else {
                 assertTrue(views.filterIsInstance<TextView>().any { it.text.toString() == expected.instruction })
             }
@@ -143,7 +148,7 @@ class MainActivitySetupGuidanceTest {
     @Test
     fun rendersOsTargetsAndKeepsOtherStepsWithoutTargets() {
         val cases = listOf(
-            OsTargetCase(LastOsScreen.NONE, true, true, false, true, "Allow from this source", true, true, ""),
+            OsTargetCase(LastOsScreen.NONE, true, true, false, true, "Allow from this source", true, false, ""),
             OsTargetCase(LastOsScreen.NONE, true, true, true, false, "Meeting Voice Input", true, true, "Access denied? Tap Close, then press Back."),
             OsTargetCase(LastOsScreen.ACCESSIBILITY_SETTINGS, true, true, true, false, "Allow restricted settings", true, false, "Then press Back."),
             OsTargetCase(LastOsScreen.NONE, false, true, true, true, "Permissions", true, false, "Allow Microphone and Notifications, then press Back.", true),
@@ -355,7 +360,9 @@ class MainActivitySetupGuidanceTest {
         val activity = Robolectric.buildActivity(MainActivity::class.java).create().start().resume().get()
         val views = findViews(activity.window.decorView)
 
-        assertTrue(views.any { it is TextView && it.text.toString() == "Allow permissions" })
+        assertTrue(views.any { it is TextView && it.text.toString() == "On the next screen, tap" })
+        val target = views.single { it.visibility == View.VISIBLE && it.tag == "osTarget" }
+        assertTrue(findViews(target).filterIsInstance<TextView>().any { it.text.toString() == "Permissions" })
         assertEquals("Open app info", views.filterIsInstance<Button>().single().text.toString())
     }
 
@@ -367,7 +374,9 @@ class MainActivitySetupGuidanceTest {
         val activity = Robolectric.buildActivity(MainActivity::class.java).create().start().resume().get()
         val views = findViews(activity.window.decorView)
 
-        assertTrue(views.any { it is TextView && it.text.toString() == "Allow permissions" })
+        assertTrue(views.any { it is TextView && it.text.toString() == "On the next screen, tap" })
+        val target = views.single { it.visibility == View.VISIBLE && it.tag == "osTarget" }
+        assertTrue(findViews(target).filterIsInstance<TextView>().any { it.text.toString() == "Permissions" })
         assertEquals("Open app info", views.filterIsInstance<Button>().single().text.toString())
     }
 
