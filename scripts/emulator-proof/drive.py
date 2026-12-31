@@ -16,6 +16,7 @@ presses = []
 shots = 0
 problems = []
 system_dark = False
+pause = 3
 
 
 def note(line):
@@ -103,13 +104,13 @@ def tap(node, screen, what=None):
     record(what or f"tap '{node.get('text') or node.get('content-desc')}'", screen)
     x, y = center(node)
     shell(f"input tap {x} {y}")
-    time.sleep(3)
+    time.sleep(pause)
 
 
 def back(screen):
     record("press Back", screen)
     shell("input keyevent KEYCODE_BACK")
-    time.sleep(3)
+    time.sleep(pause)
 
 
 def screen_title(nodes):
@@ -136,10 +137,10 @@ def set_clock(clock):
     day = shell("date -u -d @$(($(date +%s)+86400)) +%Y-%m-%d").strip()
     target = int(subprocess.check_output(["date", "-u", "-d", f"{day} {clock}", "+%s"], text=True))
     shell("settings put global auto_time 0")
-    time.sleep(5)
+    time.sleep(pause + 2)
     for attempt in range(5):
-        shell(f"cmd alarm set-time {(target + attempt * 0) * 1000}")
-        time.sleep(10)
+        shell(f"cmd alarm set-time {target * 1000}")
+        time.sleep(pause * 3 + 1)
         now = int(shell("date +%s").strip())
         if 0 <= now - target < 40:
             note(f"CLOCK set to {shell('date -u').strip()}")
@@ -400,7 +401,7 @@ def install_through_downloads(name="app-new.apk", open_app=True):
         if target:
             x, y = center(target)
             shell(f"input tap {x} {y}")
-        time.sleep(3)
+        time.sleep(pause)
         return None
 
     nodes = wait_until(step, 120, 1)
@@ -423,13 +424,14 @@ def run_restricted():
 
 
 def run_phone_state():
-    global system_dark
+    global system_dark, pause
+    pause = 1.5
     start_server()
     install_through_downloads("app-old.apk", open_app=False)
     for permission in ("RECORD_AUDIO", "POST_NOTIFICATIONS"):
         shell(f"pm grant {PKG} android.permission.{permission}")
     shell(f"appops set {PKG} REQUEST_INSTALL_PACKAGES allow")
-    set_clock("10:58:30")
+    set_clock("10:58:50")
 
     def in_front():
         if is_app(dump()):
