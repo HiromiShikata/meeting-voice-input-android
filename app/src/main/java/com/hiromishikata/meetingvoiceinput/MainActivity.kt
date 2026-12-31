@@ -167,7 +167,7 @@ class MainActivity : AppCompatActivity() {
         actionButton.visibility = if (display.button == null) View.GONE else View.VISIBLE
         if (isSpeechTest) speechTestInput.requestFocus()
         result.text = if (step == SetupGuidanceStep.SPEECH_TEST) result.text else ""
-        settingsLink.visibility = if (isSpeechTest) View.VISIBLE else View.GONE
+        settingsLink.visibility = if (step == SetupGuidanceStep.SPEECH_TEST_DONE) View.VISIBLE else View.GONE
     }
 
     private fun pendingUpdateFileName(): String? {
