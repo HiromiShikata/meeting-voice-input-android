@@ -334,6 +334,25 @@ def run_update():
     start_server()
     set_clock("10:58:40")
     update_by_notification()
+    shell("input keyevent KEYCODE_HOME")
+    old_pid = shell(f"pidof {PKG}").strip()
+    adb("root")
+    adb("wait-for-device")
+    shell(f"kill $(pidof {PKG})")
+
+    def new_pid():
+        pid = shell(f"pidof {PKG}").strip()
+        return pid if pid and pid != old_pid else None
+
+    restarted_pid = wait_until(new_pid, 30, 2)
+    time.sleep(8)
+    note(f"service reconnect pids: old={old_pid or 'none'} new={restarted_pid or 'none'}")
+    nodes = dump()
+    shot("after-service-reconnect", nodes, dark=False)
+    if is_app(nodes):
+        problems.append("the app came to the front after the service reconnect")
+    if not restarted_pid:
+        problems.append("the app process did not come back after the service reconnect")
 
 
 def update_by_notification():
@@ -384,25 +403,6 @@ def update_by_notification():
             record("open the app from its launcher icon (nothing on screen said to)", "home screen")
             launch()
     follow()
-    shell("input keyevent KEYCODE_HOME")
-    old_pid = shell(f"pidof {PKG}").strip()
-    adb("root")
-    adb("wait-for-device")
-    shell(f"kill $(pidof {PKG})")
-
-    def new_pid():
-        pid = shell(f"pidof {PKG}").strip()
-        return pid if pid and pid != old_pid else None
-
-    restarted_pid = wait_until(new_pid, 30, 2)
-    time.sleep(8)
-    note(f"service reconnect pids: old={old_pid or 'none'} new={restarted_pid or 'none'}")
-    nodes = dump()
-    shot("after-service-reconnect", nodes, dark=False)
-    if is_app(nodes):
-        problems.append("the app came to the front after the service reconnect")
-    if not restarted_pid:
-        problems.append("the app process did not come back after the service reconnect")
     return preparation
 
 
@@ -531,18 +531,36 @@ def capture_screens_screen(step, places):
 
 def run_screens():
     install("app-new.apk")
-    shell(f"pm set-permission-flags {PKG} android.permission.RECORD_AUDIO user-fixed")
     launch()
     permission_button = wait_until(lambda: find(dump(), "Allow microphone", False), 20, 1)
     if not permission_button:
         problems.append("scenario e could not reach the permissions screen")
         return
     tap(permission_button, "permissions setup")
+    for attempt in range(2):
+        if attempt:
+            permission_button = wait_until(lambda: find(dump(), "Allow microphone", False), 20, 1)
+            if not permission_button:
+                problems.append("scenario e could not show the microphone permission button again")
+                return
+            tap(permission_button, "permissions setup")
+        deny_button = wait_until(
+            lambda: find(
+                [node for node in dump() if node.get("text", "").startswith("Don")],
+                "allow",
+                exact=False,
+            ),
+            20,
+            1,
+        )
+        if not deny_button:
+            problems.append("scenario e could not reach the microphone permission dialog")
+            return
+        tap(deny_button, "OS microphone permission dialog")
     if not wait_until(lambda: is_app(dump()) and has(dump(), "Permissions"), 20, 1):
         problems.append("scenario e did not return to the permissions screen after denial")
     capture_screens_screen("permissions", ("Permissions",))
 
-    shell(f"pm clear-permission-flags {PKG} android.permission.RECORD_AUDIO user-fixed")
     shell(f"pm grant {PKG} android.permission.RECORD_AUDIO")
     shell(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS")
     shell(f"am force-stop {PKG}")
