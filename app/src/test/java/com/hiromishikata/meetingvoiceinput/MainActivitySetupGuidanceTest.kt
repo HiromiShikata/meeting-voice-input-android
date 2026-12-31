@@ -316,7 +316,7 @@ class MainActivitySetupGuidanceTest {
     }
 
     @Test
-    fun speechTestFinishesWhenNonBlankTextArrives() {
+    fun typedSpeechTestTextDoesNotFinishTheStep() {
         setState(StateCase(true, true, true, true, true, LastOsScreen.NONE, false, "", "", "", false))
         val activity = Robolectric.buildActivity(MainActivity::class.java).create().start().resume().get()
 
@@ -326,12 +326,29 @@ class MainActivitySetupGuidanceTest {
         editText.setText("This is a dictated sentence.")
 
         val views = findViews(activity.window.decorView)
-        assertTrue(views.any { it is TextView && it.text.toString() == "Voice input works" })
-        assertTrue(views.any { it is TextView && it.text.toString() == "Tap 🎙 in any app to dictate, and tap 🔴 to stop." })
-        assertEquals(View.GONE, button(activity).visibility)
+        assertTrue(views.any { it is TextView && it.text.toString() == "Try voice input" })
+        assertTrue(views.none { it is TextView && it.text.toString() == "Voice input works" })
+        assertEquals(View.VISIBLE, button(activity).visibility)
         assertEquals(View.VISIBLE, editText.visibility)
         assertEquals("This is a dictated sentence.", editText.text.toString())
-        assertTrue(SetupGuidancePreferences(context).speechTestPassed)
+        assertFalse(SetupGuidancePreferences(context).speechTestPassed)
+    }
+
+    @Test
+    fun pastedSpeechTestTextDoesNotFinishTheStep() {
+        setState(StateCase(true, true, true, true, true, LastOsScreen.NONE, false, "", "", "", false))
+        val activity = Robolectric.buildActivity(MainActivity::class.java).create().start().resume().get()
+        val editText = findViews(activity.window.decorView).filterIsInstance<EditText>().single()
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("text", "Pasted speech test text."))
+
+        assertTrue(editText.onTextContextMenuItem(android.R.id.paste))
+
+        val views = findViews(activity.window.decorView)
+        assertTrue(views.any { it is TextView && it.text.toString() == "Try voice input" })
+        assertTrue(views.none { it is TextView && it.text.toString() == "Voice input works" })
+        assertEquals("Pasted speech test text.", editText.text.toString())
+        assertFalse(SetupGuidancePreferences(context).speechTestPassed)
     }
 
     @Test
@@ -353,8 +370,14 @@ class MainActivitySetupGuidanceTest {
     @Test
     fun speechTestDonePersistsAcrossNewActivity() {
         setState(StateCase(true, true, true, true, true, LastOsScreen.NONE, false, "", "", "", false))
-        val firstActivity = Robolectric.buildActivity(MainActivity::class.java).create().start().resume().get()
-        findViews(firstActivity.window.decorView).filterIsInstance<EditText>().single().setText("A dictated sentence.")
+        val firstController = Robolectric.buildActivity(MainActivity::class.java).create().start().resume()
+        val firstActivity = firstController.get()
+        val editText = findViews(firstActivity.window.decorView).filterIsInstance<EditText>().single()
+        editText.setText("A dictated sentence.")
+        assertFalse(SetupGuidancePreferences(context).speechTestPassed)
+        SetupGuidancePreferences(context).speechTestPassed = true
+        firstController.pause().resume()
+        assertTrue(findViews(firstActivity.window.decorView).any { it is TextView && it.text.toString() == "Voice input works" })
         firstActivity.finish()
 
         val secondActivity = Robolectric.buildActivity(MainActivity::class.java).create().start().resume().get()
