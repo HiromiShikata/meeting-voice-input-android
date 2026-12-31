@@ -116,10 +116,27 @@ class MainActivitySetupGuidanceTest {
 
     @Test
     fun settingsLinkOpensSettingsActivityOnTheSpeechTest() {
-        setState(StateCase(true, true, true, true, true, LastOsScreen.NONE, false, "", "", "", true))
-        val controller = Robolectric.buildActivity(MainActivity::class.java).create().start().resume()
-        val activity = controller.get()
-        findViews(activity.window.decorView).filterIsInstance<TextView>().first { it.text.toString() == "Settings" }.performClick()
+        setState(StateCase(true, true, true, true, true, LastOsScreen.NONE, false, "", "", "", false))
+        val tryActivity = Robolectric.buildActivity(MainActivity::class.java).create().start().resume().get()
+        val tryViews = findViews(tryActivity.window.decorView)
+        val tryEditText = tryViews.filterIsInstance<EditText>().single()
+
+        assertEquals(View.GONE, tryViews.filterIsInstance<TextView>().first { it.text.toString() == "Settings" }.visibility)
+        assertEquals(1, tryViews.count { it is EditText && it.visibility == View.VISIBLE })
+        assertTrue(
+            tryViews.none {
+                it.visibility == View.VISIBLE && it.isClickable && it !== tryEditText
+            },
+        )
+
+        SetupGuidancePreferences(context).speechTestPassed = true
+        tryActivity.finish()
+        val activity = Robolectric.buildActivity(MainActivity::class.java).create().start().resume().get()
+        val doneViews = findViews(activity.window.decorView)
+        val settingsLink = doneViews.filterIsInstance<TextView>().first { it.text.toString() == "Settings" }
+
+        assertEquals(View.VISIBLE, settingsLink.visibility)
+        settingsLink.performClick()
 
         assertEquals(SettingsActivity::class.java.name, shadowOf(activity).nextStartedActivity.component?.className)
     }
