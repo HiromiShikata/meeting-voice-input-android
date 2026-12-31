@@ -428,7 +428,16 @@ def run_phone_state():
         shell(f"pm grant {PKG} android.permission.{permission}")
     shell(f"appops set {PKG} REQUEST_INSTALL_PACKAGES allow")
     shell("input keyevent KEYCODE_HOME")
-    launch()
+
+    def in_front():
+        if is_app(dump()):
+            return True
+        note("am start: " + " | ".join(shell(f"am start -W -n {PKG}/.MainActivity").split("\n")))
+        time.sleep(3)
+        return None
+
+    if not wait_until(in_front, 40):
+        raise SystemExit("preparation: v23 did not come to the front")
     button = None
     for _ in range(4):
         nodes = dump()
