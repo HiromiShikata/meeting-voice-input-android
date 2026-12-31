@@ -133,10 +133,18 @@ def version_code():
 
 def set_clock(clock):
     day = shell("date -u -d @$(($(date +%s)+86400)) +%Y-%m-%d").strip()
-    millis = int(subprocess.check_output(["date", "-u", "-d", f"{day} {clock}", "+%s"], text=True)) * 1000
+    target = int(subprocess.check_output(["date", "-u", "-d", f"{day} {clock}", "+%s"], text=True))
     shell("settings put global auto_time 0")
-    shell(f"cmd alarm set-time {millis}")
-    note(f"CLOCK set to {shell('date -u').strip()}")
+    time.sleep(5)
+    for attempt in range(5):
+        shell(f"cmd alarm set-time {(target + attempt * 0) * 1000}")
+        time.sleep(10)
+        now = int(shell("date +%s").strip())
+        if 0 <= now - target < 40:
+            note(f"CLOCK set to {shell('date -u').strip()}")
+            return
+        note(f"CLOCK reverted to {shell('date -u').strip()}, setting it again")
+    raise SystemExit("the emulator clock did not stay where it was set")
 
 
 def start_server():
@@ -308,7 +316,7 @@ def run_update():
     if not wait_until(service_bound, 60):
         raise SystemExit("the old build's accessibility service did not stay enabled")
     start_server()
-    set_clock("10:59:00")
+    set_clock("10:58:40")
     launch()
     shot("old-build-in-use", dark=False)
     shell("input keyevent KEYCODE_HOME")
@@ -399,7 +407,7 @@ def run_restricted():
 def run_check(app):
     start_server()
     install("app-old.apk" if app == "old" else "app-new.apk")
-    set_clock("10:59:00")
+    set_clock("10:58:40")
     launch()
     shot(f"fresh-install-{app}-only-opened", dark=False)
     shell("input keyevent KEYCODE_HOME")
@@ -410,6 +418,7 @@ def run_check(app):
         problems.append("the check ran before 11:00 UTC")
     reached = wait_until(lambda: "releases" in SERVER_LOG.read_text(), 150)
     note(f"server log at {shell('date -u').strip()}: {SERVER_LOG.read_text().strip() or 'no request'}")
+    note(f"clock still after 11:00: {shell('date -u +%H:%M').strip()}")
     if not reached:
         problems.append("no update check after 11:00 UTC passed")
     time.sleep(8)
