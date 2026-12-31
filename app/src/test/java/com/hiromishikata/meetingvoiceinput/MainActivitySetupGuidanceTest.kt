@@ -328,7 +328,7 @@ class MainActivitySetupGuidanceTest {
         val views = findViews(activity.window.decorView)
         assertTrue(views.any { it is TextView && it.text.toString() == "Try voice input" })
         assertTrue(views.none { it is TextView && it.text.toString() == "Voice input works" })
-        assertEquals(View.VISIBLE, button(activity).visibility)
+        assertEquals(View.GONE, button(activity).visibility)
         assertEquals(View.VISIBLE, editText.visibility)
         assertEquals("This is a dictated sentence.", editText.text.toString())
         assertFalse(SetupGuidancePreferences(context).speechTestPassed)
