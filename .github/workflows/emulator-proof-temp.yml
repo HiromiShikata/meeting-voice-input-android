@@ -8,7 +8,7 @@ concurrency:
   group: emulator-proof-${{ github.ref }}
   cancel-in-progress: true
 env:
-  APP_REF: 3ff11b3a16d4b4bde736f84d3c83095bfa211ceb
+  APP_REF: e715258205ddc55dbd46e33951b5ee0d7b7970f2
 jobs:
   key:
     runs-on: ubuntu-latest
