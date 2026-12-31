@@ -12,6 +12,7 @@ enum class SetupGuidanceStep {
     OPEN_APP_INFO_PERMISSIONS,
     INSTALL_UPDATE,
     SPEECH_TEST,
+    SPEECH_TEST_DONE,
 }
 
 data class SetupGuidanceState(
@@ -24,6 +25,7 @@ data class SetupGuidanceState(
     val updateReadyToInstall: Boolean,
     val microphoneDeniedPermanently: Boolean = false,
     val notificationsDeniedPermanently: Boolean = false,
+    val speechTestPassed: Boolean = false,
 )
 
 object SetupGuidancePlanner {
@@ -37,6 +39,7 @@ object SetupGuidancePlanner {
         !state.accessibilityEnabled && state.lastOsScreen == LastOsScreen.ACCESSIBILITY_SETTINGS -> SetupGuidanceStep.OPEN_APP_INFO_RESTRICTED_SETTINGS
         !state.accessibilityEnabled -> SetupGuidanceStep.OPEN_ACCESSIBILITY_SETTINGS
         state.updateReadyToInstall -> SetupGuidanceStep.INSTALL_UPDATE
-        else -> SetupGuidanceStep.SPEECH_TEST
+        !state.speechTestPassed -> SetupGuidanceStep.SPEECH_TEST
+        else -> SetupGuidanceStep.SPEECH_TEST_DONE
     }
 }

@@ -7,12 +7,12 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import android.util.Log
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.View
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -37,9 +37,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var title: TextView
     private lateinit var instruction: TextView
     private lateinit var actionButton: Button
+    private lateinit var speechTestInput: EditText
     private lateinit var result: TextView
     private lateinit var settingsLink: TextView
-    private var speechRecognizer: SpeechRecognizer? = null
+    private lateinit var content: LinearLayout
 
     private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         preferences.microphoneDeniedPermanently = !granted && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)
@@ -56,7 +57,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         useStatusBarIconsForTheme()
         preferences = SetupGuidancePreferences(this)
-        val content = LinearLayout(this).apply {
+        content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(32, 32, 32, 32)
         }
@@ -70,6 +71,7 @@ class MainActivity : AppCompatActivity() {
         title = textView().apply { textSize = 24f }
         instruction = textView().apply { textSize = 18f }
         actionButton = Button(this)
+        speechTestInput = EditText(this)
         result = textView()
         settingsLink = textView("Settings")
         content.addView(title)
@@ -80,6 +82,18 @@ class MainActivity : AppCompatActivity() {
         setContentView(scroll)
         ViewCompat.requestApplyInsets(scroll)
         settingsLink.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
+        speechTestInput.addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(editable: Editable?) {
+                if (!editable.isNullOrBlank()) {
+                    preferences.speechTestPassed = true
+                    renderCurrentStep()
+                }
+            }
+
+            override fun beforeTextChanged(text: CharSequence?, start: Int, count: Int, after: Int) = Unit
+
+            override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) = Unit
+        })
         UpdateScheduler.schedule(this)
         renderCurrentStep()
     }
@@ -87,12 +101,6 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (::title.isInitialized) renderCurrentStep()
-    }
-
-    override fun onDestroy() {
-        speechRecognizer?.destroy()
-        speechRecognizer = null
-        super.onDestroy()
     }
 
     private fun textView(initial: String = ""): TextView = TextView(this).apply { text = initial }
@@ -112,6 +120,7 @@ class MainActivity : AppCompatActivity() {
                 updateReadyToInstall = pendingFileName != null,
                 microphoneDeniedPermanently = preferences.microphoneDeniedPermanently,
                 notificationsDeniedPermanently = preferences.notificationsDeniedPermanently,
+                speechTestPassed = preferences.speechTestPassed,
             ),
         )
         render(step, pendingFileName)
@@ -142,14 +151,24 @@ class MainActivity : AppCompatActivity() {
                 val versionCode = pendingFileName?.let(PendingUpdatePlanner::versionCodeOf) ?: 0
                 Display("Update ready", "Version $versionCode is ready to install.", "Install update") { installPendingUpdate(pendingFileName) }
             }
-            SetupGuidanceStep.SPEECH_TEST -> Display("Try voice input", "Tap Speak, then say one sentence.", "Speak") { startSpeechRecognition() }
+            SetupGuidanceStep.SPEECH_TEST -> Display("Try voice input", "Tap the 🎙 button at the right edge to dictate one sentence.", null) { }
+            SetupGuidanceStep.SPEECH_TEST_DONE -> Display("Voice input works", "Tap the 🎙 button in any app to dictate.", null) { }
         }
         title.text = display.title
         instruction.text = display.instruction
-        actionButton.text = display.button
+        actionButton.text = display.button.orEmpty()
         actionButton.setOnClickListener { display.action() }
+        val isSpeechTest = step == SetupGuidanceStep.SPEECH_TEST
+        if (isSpeechTest && speechTestInput.parent == null) {
+            content.addView(speechTestInput, content.indexOfChild(actionButton))
+        } else if (!isSpeechTest && speechTestInput.parent != null) {
+            speechTestInput.visibility = View.GONE
+            content.removeView(speechTestInput)
+        }
+        actionButton.visibility = if (display.button == null) View.GONE else View.VISIBLE
+        if (isSpeechTest) speechTestInput.requestFocus()
         result.text = if (step == SetupGuidanceStep.SPEECH_TEST) result.text else ""
-        settingsLink.visibility = if (step == SetupGuidanceStep.SPEECH_TEST) View.VISIBLE else View.GONE
+        settingsLink.visibility = if (isSpeechTest) View.VISIBLE else View.GONE
     }
 
     private fun pendingUpdateFileName(): String? {
@@ -165,34 +184,7 @@ class MainActivity : AppCompatActivity() {
         startActivity(UpdateInstallIntents.installActivity(this, uri))
     }
 
-    private fun startSpeechRecognition() {
-        speechRecognizer?.destroy()
-        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
-            setRecognitionListener(object : RecognitionListener {
-                override fun onResults(results: Bundle?) {
-                    result.text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                }
-
-                override fun onBeginningOfSpeech() = Unit
-                override fun onBufferReceived(buffer: ByteArray?) = Unit
-                override fun onEndOfSpeech() = Unit
-                override fun onError(error: Int) {
-                    showSpeechError(error)
-                }
-                override fun onEvent(eventType: Int, params: Bundle?) = Unit
-                override fun onPartialResults(partialResults: Bundle?) = Unit
-                override fun onReadyForSpeech(params: Bundle?) = Unit
-                override fun onRmsChanged(rmsdB: Float) = Unit
-            })
-            startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ja-JP")
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            })
-        }
-    }
-
     internal fun showSpeechError(errorCode: Int) {
-        Log.e("MainActivity", "Speech test failed with error code $errorCode")
         result.text = SpeechErrorMessagePlanner.messageFor(SpeechErrorMessagePlanner.failureFor(errorCode))
     }
 
@@ -203,5 +195,5 @@ class MainActivity : AppCompatActivity() {
             ?.any { it == serviceComponent } == true
     }
 
-    private data class Display(val title: String, val instruction: String, val button: String, val action: () -> Unit)
+    private data class Display(val title: String, val instruction: String, val button: String?, val action: () -> Unit)
 }

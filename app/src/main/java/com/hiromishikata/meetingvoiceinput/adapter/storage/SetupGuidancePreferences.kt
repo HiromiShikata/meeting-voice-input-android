@@ -25,4 +25,10 @@ class SetupGuidancePreferences(context: Context) {
         set(value) {
             preferences.edit().putBoolean("notificationsDeniedPermanently", value).apply()
         }
+
+    var speechTestPassed: Boolean
+        get() = preferences.getBoolean("speechTestPassed", false)
+        set(value) {
+            preferences.edit().putBoolean("speechTestPassed", value).apply()
+        }
 }
