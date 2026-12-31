@@ -208,6 +208,7 @@ class MainActivitySetupGuidanceTest {
 
         shadowOf(appOps).setMode(operation, Process.myUid(), context.packageName, AppOpsManager.MODE_ERRORED)
         button(activity).performClick()
+        assertEquals(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, shadowOf(activity).nextStartedActivity.action)
         shadowOf(activity).clearNextStartedActivities()
         shadowOf(context.packageManager).setCanRequestPackageInstalls(true)
         shadowOf(appOps).setMode(operation, Process.myUid(), context.packageName, AppOpsManager.MODE_ALLOWED)
@@ -233,6 +234,7 @@ class MainActivitySetupGuidanceTest {
         val operation = AppOpsManager.permissionToOp(Manifest.permission.REQUEST_INSTALL_PACKAGES)!!
 
         button(activity).performClick()
+        assertEquals(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, shadowOf(activity).nextStartedActivity.action)
         shadowOf(activity).clearNextStartedActivities()
         shadowOf(context.packageManager).setCanRequestPackageInstalls(false)
         shadowOf(appOps).setMode(operation, Process.myUid(), context.packageName, AppOpsManager.MODE_ALLOWED)
@@ -250,6 +252,7 @@ class MainActivitySetupGuidanceTest {
         val operation = AppOpsManager.permissionToOp(Manifest.permission.REQUEST_INSTALL_PACKAGES)!!
 
         button(activity).performClick()
+        assertEquals(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, shadowOf(activity).nextStartedActivity.action)
         shadowOf(activity).clearNextStartedActivities()
         SetupGuidancePreferences(context).speechTestPassed = true
         shadowOf(context.packageManager).setCanRequestPackageInstalls(true)
