@@ -115,7 +115,7 @@ def back(screen):
 
 def screen_title(nodes):
     values = texts(nodes)
-    return values[0][:60] if values else "blank"
+    return " | ".join(values[:2])[:60] if values else "blank"
 
 
 def wait_until(predicate, seconds, step=3):
@@ -255,6 +255,11 @@ def follow(limit=40, stop_at_try=True):
             shot("unknown-sources", nodes)
             if switches and switches[0].get("checked") != "true":
                 tap(find(nodes, "Allow from this source", False), "OS unknown sources page")
+                if wait_until(lambda: is_app(dump()), 15, 2):
+                    note("the app came to the front after allowing installs from this source")
+                    shot("app-came-forward-after-unknown-sources-allow", dark=False)
+                else:
+                    problems.append("UNGUIDED: the app did not come to the front after allowing installs from this source")
             else:
                 back("OS unknown sources page")
             continue
@@ -267,6 +272,11 @@ def follow(limit=40, stop_at_try=True):
         elif has(nodes, "full control"):
             shot("accessibility-allow-dialog", nodes)
             tap(find(nodes, "Allow"), "OS full control dialog")
+            if wait_until(lambda: is_app(dump()), 15, 2):
+                note("the app came to the front after allowing full control")
+                shot("app-came-forward-after-full-control-allow", dark=False)
+            else:
+                problems.append("UNGUIDED: the app did not come to the front after allowing full control")
             continue
         elif has(nodes, "Use Meeting Voice Input"):
             switches = [n for n in nodes if n.get("checkable") == "true"]
@@ -347,7 +357,7 @@ def update_by_notification():
         problems.append("the update was not installed")
         return preparation
     note("installed versionCode 24")
-    time.sleep(2)
+    time.sleep(20)
     screencap("after-install-banner")
     opened_itself = is_app(dump())
     if not opened_itself:
@@ -356,6 +366,7 @@ def update_by_notification():
     nodes = dump()
     if opened_itself:
         note("the app came to the front by itself after the install")
+        problems.append("the app came to the front by itself after the install; the service only reconnected")
     elif is_app(nodes):
         record("tap the 'Update installed' banner", "home screen")
     else:
@@ -373,6 +384,25 @@ def update_by_notification():
             record("open the app from its launcher icon (nothing on screen said to)", "home screen")
             launch()
     follow()
+    shell("input keyevent KEYCODE_HOME")
+    old_pid = shell(f"pidof {PKG}").strip()
+    adb("root")
+    adb("wait-for-device")
+    shell(f"kill $(pidof {PKG})")
+
+    def new_pid():
+        pid = shell(f"pidof {PKG}").strip()
+        return pid if pid and pid != old_pid else None
+
+    restarted_pid = wait_until(new_pid, 30, 2)
+    time.sleep(8)
+    note(f"service reconnect pids: old={old_pid or 'none'} new={restarted_pid or 'none'}")
+    nodes = dump()
+    shot("after-service-reconnect", nodes, dark=False)
+    if is_app(nodes):
+        problems.append("the app came to the front after the service reconnect")
+    if not restarted_pid:
+        problems.append("the app process did not come back after the service reconnect")
     return preparation
 
 
@@ -479,6 +509,70 @@ def run_phone_state():
     note(f"PRESS COUNT FROM UPDATE NOTIFICATION {len(presses) - preparation}")
 
 
+def capture_screens_screen(step, places):
+    for scale in ("1.0", "1.5"):
+        shell(f"settings put system font_scale {scale}")
+        time.sleep(3)
+        for dark in (False, True):
+            shell(f"cmd uimode night {'yes' if dark else 'no'}")
+            time.sleep(3)
+            nodes = dump()
+            name = f"e-{step}-font{scale}-{'dark' if dark else 'light'}"
+            screencap(name)
+            buttons = [node for node in nodes if node.get("class") == "android.widget.Button" and node.get("package") == PKG]
+            place_found = any(has(nodes, place) for place in places)
+            if not is_app(nodes) or not has(nodes, "On the next screen, tap") or not place_found or len(buttons) != 1:
+                problems.append(f"{name}: package screen check failed")
+            note(f"SCREEN {name} | buttons={[node.get('text') for node in buttons]} | {' | '.join(texts(nodes))[:700]}")
+    shell("settings put system font_scale 1.0")
+    shell("cmd uimode night no")
+    time.sleep(3)
+
+
+def run_screens():
+    install("app-new.apk")
+    shell(f"pm set-permission-flags {PKG} android.permission.RECORD_AUDIO user-fixed")
+    launch()
+    permission_button = wait_until(lambda: find(dump(), "Allow microphone", False), 20, 1)
+    if not permission_button:
+        problems.append("scenario e could not reach the permissions screen")
+        return
+    tap(permission_button, "permissions setup")
+    if not wait_until(lambda: is_app(dump()) and has(dump(), "Permissions"), 20, 1):
+        problems.append("scenario e did not return to the permissions screen after denial")
+    capture_screens_screen("permissions", ("Permissions",))
+
+    shell(f"pm clear-permission-flags {PKG} android.permission.RECORD_AUDIO user-fixed")
+    shell(f"pm grant {PKG} android.permission.RECORD_AUDIO")
+    shell(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS")
+    shell(f"am force-stop {PKG}")
+    launch()
+    if not wait_until(lambda: is_app(dump()) and has(dump(), "Allow from this source"), 20, 1):
+        problems.append("scenario e could not reach the unknown-sources screen")
+    capture_screens_screen("unknown-sources", ("Allow from this source",))
+
+    shell(f"appops set {PKG} REQUEST_INSTALL_PACKAGES allow")
+    shell(f"am force-stop {PKG}")
+    launch()
+    if not wait_until(lambda: is_app(dump()) and has(dump(), "Meeting Voice Input"), 20, 1):
+        problems.append("scenario e could not reach the accessibility screen")
+    capture_screens_screen("accessibility", ("Meeting Voice Input",))
+
+    button = find(dump(), "Open accessibility settings", False)
+    if not button:
+        problems.append("scenario e could not open accessibility settings")
+        return
+    tap(button, "accessibility setup")
+    for _ in range(10):
+        if is_app(dump()):
+            break
+        shell("input keyevent KEYCODE_BACK")
+        time.sleep(1)
+    if not wait_until(lambda: is_app(dump()) and has(dump(), "Allow restricted settings"), 20, 1):
+        problems.append("scenario e could not reach the restricted-settings screen")
+    capture_screens_screen("restricted", ("Allow restricted settings", "⋮"))
+
+
 def run_check(app):
     start_server()
     install("app-old.apk" if app == "old" else "app-new.apk")
@@ -519,7 +613,7 @@ try:
     adb("wait-for-device")
     shell("input keyevent KEYCODE_WAKEUP")
     shell("wm dismiss-keyguard")
-    {"a": run_update, "b": run_restricted, "d": run_phone_state, "c-old": lambda: run_check("old"), "c-new": lambda: run_check("new")}[SCENARIO]()
+    {"a": run_update, "b": run_restricted, "d": run_phone_state, "e": run_screens, "c-old": lambda: run_check("old"), "c-new": lambda: run_check("new")}[SCENARIO]()
 except (Exception, SystemExit) as error:
     problems.append(f"driver stopped: {error}")
     note(traceback.format_exc())
