@@ -1,11 +1,13 @@
 package com.hiromishikata.meetingvoiceinput
 
 import android.Manifest
+import android.app.AppOpsManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.app.Application
 import android.provider.Settings
+import android.os.Process
 import android.view.WindowManager
 import android.view.View
 import android.view.ViewGroup
@@ -20,6 +22,7 @@ import com.hiromishikata.meetingvoiceinput.domain.LastOsScreen
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -193,6 +196,67 @@ class MainActivitySetupGuidanceTest {
         shadowOf(context.packageManager).setCanRequestPackageInstalls(false)
         controller.pause().resume()
         assertEquals("Open settings", button(activity).text.toString())
+    }
+
+    @Test
+    fun returnsToMainActivityWhenUnknownSourcesBecomeAllowed() {
+        setState(StateCase(true, true, true, false, true, LastOsScreen.NONE, false, "", "", "", false))
+        val controller = Robolectric.buildActivity(MainActivity::class.java).create().start().resume()
+        val activity = controller.get()
+        val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+        val operation = AppOpsManager.permissionToOp(Manifest.permission.REQUEST_INSTALL_PACKAGES)!!
+
+        shadowOf(appOps).setMode(operation, Process.myUid(), context.packageName, AppOpsManager.MODE_ERRORED)
+        button(activity).performClick()
+        shadowOf(activity).clearNextStartedActivities()
+        shadowOf(context.packageManager).setCanRequestPackageInstalls(true)
+        shadowOf(appOps).setMode(operation, Process.myUid(), context.packageName, AppOpsManager.MODE_ALLOWED)
+
+        val started = shadowOf(activity).nextStartedActivity
+        assertEquals(MainActivity::class.java.name, started.component?.className)
+        assertEquals(
+            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP,
+            started.flags,
+        )
+        shadowOf(activity).clearNextStartedActivities()
+        shadowOf(appOps).setMode(operation, Process.myUid(), context.packageName, AppOpsManager.MODE_ERRORED)
+        assertNull(shadowOf(activity).nextStartedActivity)
+        controller.pause().resume()
+    }
+
+    @Test
+    fun doesNotReturnToMainActivityWhenUnknownSourcesRemainDisallowedAfterModeChange() {
+        setState(StateCase(true, true, true, false, true, LastOsScreen.NONE, false, "", "", "", false))
+        val controller = Robolectric.buildActivity(MainActivity::class.java).create().start().resume()
+        val activity = controller.get()
+        val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+        val operation = AppOpsManager.permissionToOp(Manifest.permission.REQUEST_INSTALL_PACKAGES)!!
+
+        button(activity).performClick()
+        shadowOf(activity).clearNextStartedActivities()
+        shadowOf(context.packageManager).setCanRequestPackageInstalls(false)
+        shadowOf(appOps).setMode(operation, Process.myUid(), context.packageName, AppOpsManager.MODE_ALLOWED)
+
+        assertNull(shadowOf(activity).nextStartedActivity)
+        controller.pause().resume()
+    }
+
+    @Test
+    fun doesNotReturnToMainActivityWhenSetupIsCompleteAfterUnknownSourcesChange() {
+        setState(StateCase(true, true, true, false, true, LastOsScreen.NONE, false, "", "", "", false))
+        val controller = Robolectric.buildActivity(MainActivity::class.java).create().start().resume()
+        val activity = controller.get()
+        val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+        val operation = AppOpsManager.permissionToOp(Manifest.permission.REQUEST_INSTALL_PACKAGES)!!
+
+        button(activity).performClick()
+        shadowOf(activity).clearNextStartedActivities()
+        SetupGuidancePreferences(context).speechTestPassed = true
+        shadowOf(context.packageManager).setCanRequestPackageInstalls(true)
+        shadowOf(appOps).setMode(operation, Process.myUid(), context.packageName, AppOpsManager.MODE_ALLOWED)
+
+        assertNull(shadowOf(activity).nextStartedActivity)
+        controller.pause().resume()
     }
 
     @Test
