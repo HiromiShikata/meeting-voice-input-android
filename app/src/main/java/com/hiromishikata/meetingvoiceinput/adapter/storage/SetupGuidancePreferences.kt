@@ -33,6 +33,12 @@ class SetupGuidancePreferences(context: Context) {
             if (!value) speechTestText = ""
         }
 
+    var awaitingAccessibilityEnable: Boolean
+        get() = preferences.getBoolean("awaitingAccessibilityEnable", false)
+        set(value) {
+            preferences.edit().putBoolean("awaitingAccessibilityEnable", value).apply()
+        }
+
     var speechTestText: String
         get() = preferences.getString("speechTestText", "").orEmpty()
         set(value) {

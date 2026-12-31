@@ -28,6 +28,8 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.TextView
 import android.widget.Toast
+import com.hiromishikata.meetingvoiceinput.MainActivity
+import com.hiromishikata.meetingvoiceinput.adapter.storage.SetupGuidancePreferences
 import com.hiromishikata.meetingvoiceinput.domain.AudioBacklog
 import com.hiromishikata.meetingvoiceinput.domain.DictationAction
 import com.hiromishikata.meetingvoiceinput.domain.DictationFlow
@@ -68,6 +70,12 @@ class DictationAccessibilityService : AccessibilityService() {
     private var dragging = false
 
     override fun onServiceConnected() {
+        val preferences = SetupGuidancePreferences(this)
+        val shouldReturnToSetup = preferences.awaitingAccessibilityEnable && !preferences.speechTestPassed
+        preferences.awaitingAccessibilityEnable = false
+        if (shouldReturnToSetup) {
+            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        }
         serviceInfo = serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
         val windowManager = getSystemService(WindowManager::class.java)
         val params = WindowManager.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.CENTER_VERTICAL or Gravity.END }
