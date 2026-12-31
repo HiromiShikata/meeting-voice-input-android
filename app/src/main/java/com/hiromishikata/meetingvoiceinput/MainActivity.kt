@@ -90,10 +90,6 @@ class MainActivity : AppCompatActivity() {
         speechTestInput.addTextChangedListener(object : TextWatcher {
             override fun afterTextChanged(editable: Editable?) {
                 preferences.speechTestText = editable?.toString().orEmpty()
-                if (!editable.isNullOrBlank()) {
-                    preferences.speechTestPassed = true
-                    renderCurrentStep()
-                }
             }
 
             override fun beforeTextChanged(text: CharSequence?, start: Int, count: Int, after: Int) = Unit

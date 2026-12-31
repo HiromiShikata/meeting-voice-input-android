@@ -370,7 +370,15 @@ class DictationAccessibilityService : AccessibilityService() {
             node.refresh()
             moveSelection(node, result.selection)
         }
-        return InsertionMethodPlanner.plan(true, setTextSucceeded, pasteSucceeded)
+        val insertionMethod = InsertionMethodPlanner.plan(true, setTextSucceeded, pasteSucceeded)
+        if (inserted.isNotBlank() && node.packageName == packageName && insertionMethod != InsertionMethod.FAILED) {
+            val preferences = SetupGuidancePreferences(this)
+            if (!preferences.speechTestPassed) {
+                preferences.speechTestPassed = true
+                startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            }
+        }
+        return insertionMethod
     }
 
     private fun replacePendingText(inserted: String) {
