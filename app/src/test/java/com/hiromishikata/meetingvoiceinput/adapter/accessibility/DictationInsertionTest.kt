@@ -4,6 +4,7 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
+import com.hiromishikata.meetingvoiceinput.R
 import com.hiromishikata.meetingvoiceinput.adapter.storage.SetupGuidancePreferences
 import com.hiromishikata.meetingvoiceinput.domain.InsertionMethod
 import org.junit.After
@@ -36,7 +37,7 @@ class DictationInsertionTest {
 
     @Test
     fun successfulInsertionIntoTheAppSpeechTestFieldMarksTheSpeechTestPassed() {
-        val node = node("", showingHint = false, selectionStart = 0, selectionEnd = 0, packageName = service.packageName)
+        val node = node("", showingHint = false, selectionStart = 0, selectionEnd = 0, packageName = service.packageName, viewIdResourceName = speechTestFieldResourceName)
         listen(node) { action, _ -> action == AccessibilityNodeInfo.ACTION_SET_TEXT }
 
         assertEquals(InsertionMethod.SET_TEXT, service.insertIntoNode(node, "dictated"))
@@ -45,7 +46,7 @@ class DictationInsertionTest {
 
     @Test
     fun successfulPasteInsertionIntoTheAppSpeechTestFieldMarksTheSpeechTestPassed() {
-        val node = node("hint", showingHint = true, selectionStart = 0, selectionEnd = 0, packageName = service.packageName)
+        val node = node("hint", showingHint = true, selectionStart = 0, selectionEnd = 0, packageName = service.packageName, viewIdResourceName = speechTestFieldResourceName)
         listen(node) { action, _ -> action == AccessibilityNodeInfo.ACTION_PASTE }
 
         assertEquals(InsertionMethod.PASTE_DICTATED_TEXT, service.insertIntoNode(node, "dictated"))
@@ -54,11 +55,24 @@ class DictationInsertionTest {
 
     @Test
     fun successfulInsertionIntoAnotherAppDoesNotMarkTheSpeechTestPassed() {
-        val node = node("", showingHint = false, selectionStart = 0, selectionEnd = 0, packageName = "com.example.other")
+        val node = node("", showingHint = false, selectionStart = 0, selectionEnd = 0, packageName = "com.example.other", viewIdResourceName = "com.example.other:id/${speechTestFieldId}")
         listen(node) { action, _ -> action == AccessibilityNodeInfo.ACTION_SET_TEXT }
 
         assertEquals(InsertionMethod.SET_TEXT, service.insertIntoNode(node, "dictated"))
         assertFalse(SetupGuidancePreferences(service).speechTestPassed)
+    }
+
+    @Test
+    fun successfulInsertionIntoAnAppSettingsFieldDoesNotMarkTheSpeechTestPassed() {
+        val settingsFieldResourceNames = listOf(null, "${service.packageName}:id/update_token_input")
+        settingsFieldResourceNames.forEach { settingsFieldResourceName ->
+            SetupGuidancePreferences(service).speechTestPassed = false
+            val node = node("", showingHint = false, selectionStart = 0, selectionEnd = 0, packageName = service.packageName, viewIdResourceName = settingsFieldResourceName)
+            listen(node) { action, _ -> action == AccessibilityNodeInfo.ACTION_SET_TEXT }
+
+            assertEquals(InsertionMethod.SET_TEXT, service.insertIntoNode(node, "dictated"))
+            assertFalse("settings field $settingsFieldResourceName", SetupGuidancePreferences(service).speechTestPassed)
+        }
     }
 
     @Test
@@ -195,10 +209,14 @@ class DictationInsertionTest {
         assertEquals("dictated", clip.getItemAt(0).coerceToText(service).toString())
     }
 
-    private fun node(text: String, showingHint: Boolean, selectionStart: Int, selectionEnd: Int, packageName: String? = null): AccessibilityNodeInfo {
+    private val speechTestFieldResourceName: String get() = service.resources.getResourceName(R.id.speech_test_input)
+    private val speechTestFieldId: String get() = service.resources.getResourceEntryName(R.id.speech_test_input)
+
+    private fun node(text: String, showingHint: Boolean, selectionStart: Int, selectionEnd: Int, packageName: String? = null, viewIdResourceName: String? = null): AccessibilityNodeInfo {
         return AccessibilityNodeInfo.obtain().apply {
             setText(text)
             packageName?.let(::setPackageName)
+            viewIdResourceName?.let(::setViewIdResourceName)
             setShowingHintText(showingHint)
             setTextSelection(selectionStart, selectionEnd)
             nodes += this

@@ -5,7 +5,9 @@ import java.io.FileInputStream
 import java.io.IOException
 import java.io.InputStream
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
@@ -50,5 +52,33 @@ class UpdateApkFileTest {
         }
         assertFalse(destination.exists())
         assertFalse(File(destination.path + ".part").exists())
+    }
+
+    @Test
+    fun removesDownloadsAtOrBelowTheInstalledVersionAndKeepsNewerOnes() {
+        val updates = temporaryFolder.newFolder("updates")
+        val names = listOf("meeting-voice-input-23.apk", "meeting-voice-input-24.apk", "meeting-voice-input-25.apk", "other.txt")
+        names.forEach { File(updates, it).writeText("bytes") }
+
+        val failedNames = UpdateApkFile.deleteStaleDownloads(updates, installedVersionCode = 24)
+
+        assertEquals(emptyList<String>(), failedNames)
+        assertFalse(File(updates, "meeting-voice-input-23.apk").exists())
+        assertFalse(File(updates, "meeting-voice-input-24.apk").exists())
+        assertTrue(File(updates, "meeting-voice-input-25.apk").exists())
+        assertTrue(File(updates, "other.txt").exists())
+    }
+
+    @Test
+    fun reportsDownloadsThatCannotBeDeletedAndStillDeletesTheRest() {
+        val updates = temporaryFolder.newFolder("updates")
+        File(updates, "meeting-voice-input-23.apk").writeText("bytes")
+        File(updates, "meeting-voice-input-22.apk").writeText("bytes")
+
+        val failedNames = UpdateApkFile.deleteStaleDownloads(updates, installedVersionCode = 24) { file -> file.name != "meeting-voice-input-23.apk" && file.delete() }
+
+        assertEquals(listOf("meeting-voice-input-23.apk"), failedNames)
+        assertTrue(File(updates, "meeting-voice-input-23.apk").exists())
+        assertFalse(File(updates, "meeting-voice-input-22.apk").exists())
     }
 }

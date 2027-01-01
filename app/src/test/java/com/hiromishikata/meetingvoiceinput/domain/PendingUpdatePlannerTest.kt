@@ -20,4 +20,18 @@ class PendingUpdatePlannerTest {
             assertEquals(expected, PendingUpdatePlanner.newestPendingApkName(installedVersionCode, fileNames))
         }
     }
+
+    @Test
+    fun selectsTheApkFilesAtOrBelowTheInstalledVersionCodeForRemoval() {
+        val cases = arrayOf(
+            Triple(24, listOf("meeting-voice-input-23.apk", "meeting-voice-input-24.apk", "meeting-voice-input-25.apk"), listOf("meeting-voice-input-23.apk", "meeting-voice-input-24.apk")),
+            Triple(24, listOf("meeting-voice-input-25.apk"), emptyList<String>()),
+            Triple(24, listOf("meeting-voice-input-24.apk.part", "other.apk", "meeting-voice-input-x.apk"), emptyList<String>()),
+            Triple(24, emptyList<String>(), emptyList<String>()),
+        )
+
+        cases.forEach { (installedVersionCode, fileNames, expected) ->
+            assertEquals(expected, PendingUpdatePlanner.staleApkNames(installedVersionCode, fileNames))
+        }
+    }
 }
