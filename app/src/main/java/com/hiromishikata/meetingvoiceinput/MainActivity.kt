@@ -74,6 +74,7 @@ class MainActivity : AppCompatActivity() {
         instruction = textView().apply { textSize = 18f }
         actionButton = Button(this)
         speechTestInput = EditText(this).apply {
+            id = R.id.speech_test_input
             showSoftInputOnFocus = false
             setText(preferences.speechTestText)
         }

@@ -76,6 +76,9 @@ class UpdateCheckWorker(context: Context, parameters: WorkerParameters) : Corout
             val releases = ReleaseJsonParser.parse(body).map { it.release.copy(assetUrl = it.apkDownloadUrl) }
             val installed = applicationContext.packageManager
                 .getPackageInfo(applicationContext.packageName, 0).longVersionCode.toInt()
+            UpdateApkFile.deleteStaleDownloads(File(applicationContext.filesDir, "updates"), installed).forEach { fileName ->
+                Log.w("UpdateCheckWorker", "Could not delete stale update download $fileName")
+            }
             val newer = ReleaseNotes.newerThan(installed, releases).map { release -> ReleaseWithAsset(release, release.assetUrl) }
             when (UpdateCheckPlanner.plan(newer, NotificationManagerCompat.from(applicationContext).areNotificationsEnabled())) {
                 UpdateCheckAction.NONE -> {

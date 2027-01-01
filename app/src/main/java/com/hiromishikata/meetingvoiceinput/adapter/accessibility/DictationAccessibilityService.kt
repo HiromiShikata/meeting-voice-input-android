@@ -29,6 +29,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.TextView
 import android.widget.Toast
 import com.hiromishikata.meetingvoiceinput.MainActivity
+import com.hiromishikata.meetingvoiceinput.R
 import com.hiromishikata.meetingvoiceinput.adapter.storage.SetupGuidancePreferences
 import com.hiromishikata.meetingvoiceinput.domain.AudioBacklog
 import com.hiromishikata.meetingvoiceinput.domain.DictationAction
@@ -76,7 +77,7 @@ class DictationAccessibilityService : AccessibilityService() {
         if (shouldReturnToSetup) {
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
         }
-        serviceInfo = serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
+        serviceInfo = serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS }
         val windowManager = getSystemService(WindowManager::class.java)
         val params = WindowManager.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.CENTER_VERTICAL or Gravity.END }
         button = TextView(this).apply {
@@ -371,7 +372,7 @@ class DictationAccessibilityService : AccessibilityService() {
             moveSelection(node, result.selection)
         }
         val insertionMethod = InsertionMethodPlanner.plan(true, setTextSucceeded, pasteSucceeded)
-        if (inserted.isNotBlank() && node.packageName == packageName && insertionMethod != InsertionMethod.FAILED) {
+        if (inserted.isNotBlank() && node.viewIdResourceName == resources.getResourceName(R.id.speech_test_input) && insertionMethod != InsertionMethod.FAILED) {
             val preferences = SetupGuidancePreferences(this)
             if (!preferences.speechTestPassed) {
                 preferences.speechTestPassed = true

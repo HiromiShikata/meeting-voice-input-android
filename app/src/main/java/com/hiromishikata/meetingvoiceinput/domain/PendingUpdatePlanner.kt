@@ -8,6 +8,9 @@ object PendingUpdatePlanner {
             ?.get(1)
             ?.toIntOrNull()
 
+    fun staleApkNames(installedVersionCode: Int, fileNames: List<String>): List<String> =
+        fileNames.filter { fileName -> versionCodeOf(fileName)?.let { it <= installedVersionCode } == true }
+
     fun newestPendingApkName(installedVersionCode: Int, fileNames: List<String>): String? {
         return fileNames.mapNotNull { fileName ->
             val versionCode = versionCodeOf(fileName)
