@@ -55,7 +55,7 @@ class MainActivityUpdateCheckProgressTest {
     @Test
     fun showsThatTheCheckIsWaitingForNetwork() {
         setActiveNetwork(false)
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
             scenario.onActivity { activity -> clickCheck(activity) }
             waitForText(scenario, "Update check is waiting for a network connection.")
         }
@@ -64,7 +64,7 @@ class MainActivityUpdateCheckProgressTest {
     @Test
     fun showsThatTheCheckIsWaitingToStartOnAnActiveNetwork() {
         setActiveNetwork(true)
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
             scenario.onActivity { activity -> clickCheck(activity) }
             waitForText(scenario, "Update check is waiting to start.")
         }
@@ -74,7 +74,7 @@ class MainActivityUpdateCheckProgressTest {
     fun showsRetryProgressAndRecordedRateLimitResult() {
         setActiveNetwork(true)
         server.enqueue(MockResponse().setResponseCode(403))
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
             scenario.onActivity { activity -> clickCheck(activity) }
             val work = waitForImmediateWork()
             val driver = WorkManagerTestInitHelper.getTestDriver(context)
@@ -96,7 +96,7 @@ class MainActivityUpdateCheckProgressTest {
         server.enqueue(MockResponse().setResponseCode(200).setBody(
             "[{\"tag_name\":\"v$versionCode\",\"body\":\"notes\",\"draft\":false,\"prerelease\":false,\"assets\":[]}]",
         ))
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
             scenario.onActivity { activity -> clickCheck(activity) }
             val work = waitForImmediateWork()
             requireNotNull(WorkManagerTestInitHelper.getTestDriver(context)).setAllConstraintsMet(work.id)
@@ -108,7 +108,7 @@ class MainActivityUpdateCheckProgressTest {
         }
     }
 
-    private fun clickCheck(activity: MainActivity) {
+    private fun clickCheck(activity: SettingsActivity) {
         findViews(activity.window.decorView).filterIsInstance<Button>().first { it.text.toString() == "Check for updates now" }.performClick()
     }
 
@@ -150,7 +150,7 @@ class MainActivityUpdateCheckProgressTest {
             .last()))
     }
 
-    private fun waitForText(scenario: ActivityScenario<MainActivity>, expected: String) {
+    private fun waitForText(scenario: ActivityScenario<SettingsActivity>, expected: String) {
         repeat(200) {
             shadowOf(Looper.getMainLooper()).idle()
             var found = false

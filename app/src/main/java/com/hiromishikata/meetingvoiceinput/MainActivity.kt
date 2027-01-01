@@ -1,15 +1,15 @@
 package com.hiromishikata.meetingvoiceinput
 
 import android.Manifest
+import android.app.AppOpsManager
 import android.content.ComponentName
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
-import android.speech.SpeechRecognizer
-import android.text.InputType
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -17,50 +17,49 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.lifecycle.LiveData
-import androidx.lifecycle.Observer
-import androidx.work.WorkInfo
-import androidx.work.WorkManager
-import com.hiromishikata.meetingvoiceinput.adapter.storage.UpdatePreferences
+import com.hiromishikata.meetingvoiceinput.adapter.storage.SetupGuidanceStateReader
+import com.hiromishikata.meetingvoiceinput.adapter.storage.SetupGuidancePreferences
+import com.hiromishikata.meetingvoiceinput.adapter.presentation.OsTargetView
 import com.hiromishikata.meetingvoiceinput.adapter.update.UpdateInstallIntents
 import com.hiromishikata.meetingvoiceinput.adapter.update.UpdateScheduler
-import com.hiromishikata.meetingvoiceinput.domain.DailyUpdateSchedule
+import com.hiromishikata.meetingvoiceinput.domain.LastOsScreen
 import com.hiromishikata.meetingvoiceinput.domain.MainContentPaddingCalculator
-import com.hiromishikata.meetingvoiceinput.domain.UpdateCheckFeedbackPlanner
-import com.hiromishikata.meetingvoiceinput.domain.UpdateCheckWorkState
-import java.text.SimpleDateFormat
-import java.util.Locale
-import java.util.TimeZone
+import com.hiromishikata.meetingvoiceinput.domain.PendingUpdatePlanner
+import com.hiromishikata.meetingvoiceinput.domain.SetupGuidancePlanner
+import com.hiromishikata.meetingvoiceinput.domain.SetupGuidanceStep
 
 class MainActivity : AppCompatActivity() {
-    private lateinit var preferences: UpdatePreferences
-    private lateinit var versionStatus: TextView
-    private lateinit var updateCheckStatus: TextView
-    private lateinit var updateCheckFeedback: TextView
-    private lateinit var permissionStatus: TextView
-    private lateinit var permissionFeedback: TextView
-    private lateinit var accessibilityStatus: TextView
-    private lateinit var accessibilityGuide: LinearLayout
-    private lateinit var settingsFeedback: TextView
-    private var observedUpdateCheck: LiveData<WorkInfo?>? = null
-    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        permissionFeedback.text = "Notifications: ${allowedText(granted)}."
-        requestUnknownAppSourcesPermissionIfNeeded()
-        updatePermissionStatus()
-    }
+    private lateinit var preferences: SetupGuidancePreferences
+    private lateinit var title: TextView
+    private lateinit var instruction: TextView
+    private lateinit var actionButton: Button
+    private lateinit var speechTestInput: EditText
+    private lateinit var result: TextView
+    private lateinit var settingsLink: TextView
+    private lateinit var content: LinearLayout
+    private lateinit var stateReader: SetupGuidanceStateReader
+    private var unknownSourcesWatcher: AppOpsManager.OnOpChangedListener? = null
+
     private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        permissionFeedback.text = "Microphone: ${allowedText(granted)}."
-        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        updatePermissionStatus()
+        preferences.microphoneDeniedPermanently = !granted && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)
+        if (granted) preferences.microphoneDeniedPermanently = false
+        renderCurrentStep()
+    }
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        preferences.notificationsDeniedPermanently = !granted && !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+        if (granted) preferences.notificationsDeniedPermanently = false
+        renderCurrentStep()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         useStatusBarIconsForTheme()
-        preferences = UpdatePreferences(this)
-        val content = LinearLayout(this).apply {
+        preferences = SetupGuidancePreferences(this)
+        stateReader = SetupGuidanceStateReader(this)
+        content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(32, 32, 32, 32)
         }
@@ -71,181 +70,151 @@ class MainActivity : AppCompatActivity() {
             view.setPadding(padding.leftPx, padding.topPx, padding.rightPx, padding.bottomPx)
             insets
         }
-
-        content.addView(textView("Meeting Voice Input Settings"))
-        versionStatus = textView()
-        content.addView(versionStatus)
-
-        permissionStatus = textView()
-        content.addView(permissionStatus)
-        content.addView(button("Allow microphone, notifications and unknown app installs") { onAllowPermissionsPressed() })
-        permissionFeedback = textView()
-        content.addView(permissionFeedback)
-
-        accessibilityStatus = textView()
-        content.addView(accessibilityStatus)
-        accessibilityGuide = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(textView(ACCESSIBILITY_STEPS))
-            addView(button("Open accessibility settings") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) })
-            addView(button("Open app info") {
-                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
-            })
+        title = textView().apply { textSize = 24f }
+        instruction = textView().apply { textSize = 18f }
+        actionButton = Button(this)
+        speechTestInput = EditText(this).apply {
+            id = R.id.speech_test_input
+            showSoftInputOnFocus = false
+            setText(preferences.speechTestText)
         }
-        content.addView(accessibilityGuide)
-        content.addView(textView("Speech recognizer: ${if (SpeechRecognizer.isRecognitionAvailable(this)) "Available" else "Not available"}"))
-
-        updateCheckStatus = textView()
-        content.addView(updateCheckStatus)
-        content.addView(button("Check for updates now") { startUpdateCheckNow() })
-        updateCheckFeedback = textView()
-        content.addView(updateCheckFeedback)
-
-        val time = EditText(this).apply { hint = "Update check time UTC (HH:MM)"; setText(preferences.updateCheckTimeUtc) }
-        content.addView(time)
-        val token = EditText(this).apply { hint = "Update token (optional)"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }
-        content.addView(token)
-        content.addView(button("Save settings") { saveSettings(time, token) })
-        settingsFeedback = textView()
-        content.addView(settingsFeedback)
-
+        result = textView()
+        settingsLink = textView("Settings")
+        content.addView(title)
+        content.addView(instruction)
+        content.addView(actionButton)
+        content.addView(result)
+        content.addView(settingsLink)
         setContentView(scroll)
         ViewCompat.requestApplyInsets(scroll)
-        refreshStatus()
+        settingsLink.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
+        speechTestInput.addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(editable: Editable?) {
+                preferences.speechTestText = editable?.toString().orEmpty()
+            }
+
+            override fun beforeTextChanged(text: CharSequence?, start: Int, count: Int, after: Int) = Unit
+
+            override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) = Unit
+        })
         UpdateScheduler.schedule(this)
+        renderCurrentStep()
     }
 
     override fun onResume() {
         super.onResume()
-        if (::permissionStatus.isInitialized) refreshStatus()
+        if (::title.isInitialized) renderCurrentStep()
     }
 
-    private fun refreshStatus() {
-        updateVersionStatus()
-        updatePermissionStatus()
-        updateAccessibilityStatus()
-        updateCheckStatus.text = updateCheckText()
+    override fun onDestroy() {
+        stopUnknownSourcesWatcher()
+        super.onDestroy()
     }
 
     private fun textView(initial: String = ""): TextView = TextView(this).apply { text = initial }
 
-    private fun button(label: String, onClick: () -> Unit): Button = Button(this).apply {
-        text = label
-        setOnClickListener { onClick() }
+    private fun renderCurrentStep() {
+        val state = stateReader.read()
+        val accessibilityEnabled = state.accessibilityEnabled
+        if (accessibilityEnabled) preferences.lastOsScreen = LastOsScreen.NONE
+        val step = SetupGuidancePlanner.nextStep(state.copy(lastOsScreen = preferences.lastOsScreen))
+        val pendingFileName = stateReader.pendingUpdateFileName()
+        render(step, pendingFileName)
     }
 
-    private fun allowedText(allowed: Boolean): String = if (allowed) "Allowed" else "Not allowed"
-
-    private fun isMicrophoneAllowed(): Boolean = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-
-    private fun isNotificationAllowed(): Boolean = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-
-    private fun updateVersionStatus() {
-        val info = packageManager.getPackageInfo(packageName, 0)
-        versionStatus.text = "Installed version: ${info.versionName} (versionCode ${info.longVersionCode})"
-    }
-
-    private fun updatePermissionStatus() {
-        permissionStatus.text = "Microphone permission: ${allowedText(isMicrophoneAllowed())}\n" +
-            "Notification permission: ${allowedText(isNotificationAllowed())}\n" +
-            "Unknown app installs: ${allowedText(packageManager.canRequestPackageInstalls())}"
-    }
-
-    private fun onAllowPermissionsPressed() {
-        val allowed = mutableListOf<String>()
-        val missing = mutableListOf<String>()
-        if (isMicrophoneAllowed()) allowed += "microphone" else missing += "microphone"
-        if (isNotificationAllowed()) allowed += "notifications" else missing += "notifications"
-        if (packageManager.canRequestPackageInstalls()) allowed += "unknown app installs" else missing += "unknown app installs"
-        if (missing.isEmpty()) {
-            permissionFeedback.text = "Already allowed: ${allowed.joinToString(", ")}."
-            return
-        }
-        val alreadyAllowed = if (allowed.isEmpty()) "" else "Already allowed: ${allowed.joinToString(", ")}. "
-        permissionFeedback.text = "${alreadyAllowed}Asking for: ${missing.joinToString(", ")}."
-        when {
-            !isMicrophoneAllowed() -> microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
-            !isNotificationAllowed() -> notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-            else -> requestUnknownAppSourcesPermissionIfNeeded()
-        }
-    }
-
-    private fun updateAccessibilityStatus() {
-        val enabled = isServiceEnabled()
-        accessibilityStatus.text = "Accessibility service: ${if (enabled) "Enabled" else "Disabled"}"
-        accessibilityGuide.visibility = if (enabled) android.view.View.GONE else android.view.View.VISIBLE
-    }
-
-    private fun requestUnknownAppSourcesPermissionIfNeeded() {
-        if (!packageManager.canRequestPackageInstalls()) startActivity(UpdateInstallIntents.unknownAppSourcesSettingsIntent(packageName))
-    }
-
-    private fun startUpdateCheckNow() {
-        val id = UpdateScheduler.scheduleImmediateCheck(this)
-        updateCheckFeedback.text = "Update check started."
-        observedUpdateCheck?.removeObservers(this)
-        val liveData = WorkManager.getInstance(this).getWorkInfoByIdLiveData(id)
-        observedUpdateCheck = liveData
-        liveData.observe(this, Observer<WorkInfo?> { info ->
-            if (info == null) return@Observer
-            updateCheckFeedback.post {
-                val plan = UpdateCheckFeedbackPlanner.plan(
-                    state = info.state.toUpdateCheckWorkState(),
-                    runAttemptCount = info.runAttemptCount,
-                    networkAvailable = hasNetworkWithInternetCapability(),
-                )
-                updateCheckFeedback.text = plan.text
-                if (plan.refreshStatus) updateCheckStatus.text = updateCheckText()
+    private fun render(step: SetupGuidanceStep, pendingFileName: String?) {
+        val display = when (step) {
+            SetupGuidanceStep.SPEECH_UNAVAILABLE -> Display("Speech recognition is unavailable", "This phone cannot recognize speech, so voice input cannot work.", "Check again") { renderCurrentStep() }
+            SetupGuidanceStep.ALLOW_MICROPHONE -> Display("Allow microphone", "The app needs the microphone to hear your voice.", "Allow microphone") { microphonePermission.launch(Manifest.permission.RECORD_AUDIO) }
+            SetupGuidanceStep.ALLOW_NOTIFICATIONS -> Display("Allow notifications", "Update notices appear as notifications.", "Allow notifications") { notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }
+            SetupGuidanceStep.OPEN_UNKNOWN_SOURCES_SETTINGS -> Display("On the next screen, tap", "", "Open settings") {
+                preferences.lastOsScreen = LastOsScreen.UNKNOWN_SOURCES_SETTINGS
+                watchUnknownSourcesPermission()
+                startActivity(UpdateInstallIntents.unknownAppSourcesSettingsIntent(packageName))
             }
-        })
-    }
-
-    private fun hasNetworkWithInternetCapability(): Boolean {
-        val connectivityManager = getSystemService(ConnectivityManager::class.java)
-        val activeNetwork = connectivityManager.activeNetwork ?: return false
-        return connectivityManager.getNetworkCapabilities(activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
-    }
-
-    private fun WorkInfo.State.toUpdateCheckWorkState(): UpdateCheckWorkState = when {
-        this == WorkInfo.State.RUNNING -> UpdateCheckWorkState.RUNNING
-        this == WorkInfo.State.SUCCEEDED -> UpdateCheckWorkState.SUCCEEDED
-        this == WorkInfo.State.FAILED -> UpdateCheckWorkState.FAILED
-        this == WorkInfo.State.CANCELLED -> UpdateCheckWorkState.CANCELLED
-        this == WorkInfo.State.BLOCKED -> UpdateCheckWorkState.BLOCKED
-        else -> UpdateCheckWorkState.ENQUEUED
-    }
-
-    private fun updateCheckText(): String {
-        val lastMillis = preferences.lastUpdateCheckMillis
-        if (lastMillis == 0L) return "Last update check: not run yet."
-        val time = SimpleDateFormat("yyyy-MM-dd HH:mm 'UTC'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(java.util.Date(lastMillis))
-        return "Last update check: $time\nResult: ${preferences.lastUpdateCheckResult.ifEmpty { "unknown" }}"
-    }
-
-    private fun saveSettings(time: EditText, token: EditText) {
-        val value = time.text.toString()
-        if (!DailyUpdateSchedule.isValidCheckTimeUtc(value)) {
-            settingsFeedback.text = "Not saved. Update check time must use HH:MM format (00:00-23:59)."
-            return
+            SetupGuidanceStep.OPEN_ACCESSIBILITY_SETTINGS -> Display("On the next screen, tap", "Access denied? Tap Close, then press Back.", "Open accessibility settings") {
+                preferences.lastOsScreen = LastOsScreen.ACCESSIBILITY_SETTINGS
+                preferences.awaitingAccessibilityEnable = true
+                startActivity(accessibilitySettingsIntent())
+            }
+            SetupGuidanceStep.OPEN_APP_INFO_RESTRICTED_SETTINGS -> Display("On the next screen, tap", "Then press Back.", "Open app info") {
+                preferences.lastOsScreen = LastOsScreen.APP_INFO
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+            }
+            SetupGuidanceStep.OPEN_APP_INFO_PERMISSIONS -> Display("On the next screen, tap", "Allow Microphone and Notifications, then press Back.", "Open app info") {
+                preferences.lastOsScreen = LastOsScreen.APP_INFO
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+            }
+            SetupGuidanceStep.INSTALL_UPDATE -> {
+                val versionCode = pendingFileName?.let(PendingUpdatePlanner::versionCodeOf) ?: 0
+                Display("Update ready", "Version $versionCode is ready to install.", "Install update") { installPendingUpdate(pendingFileName) }
+            }
+            SetupGuidanceStep.SPEECH_TEST -> Display("Try voice input", "Tap the 🎙 button at the right edge to dictate one sentence.", null) { }
+            SetupGuidanceStep.SPEECH_TEST_DONE -> Display("Voice input works", "Tap 🎙 in any app to dictate, and tap 🔴 to stop.", null) { }
         }
-        preferences.updateCheckTimeUtc = value
-        val tokenEntered = token.text.isNotEmpty()
-        if (tokenEntered) preferences.updateToken = token.text.toString()
-        UpdateScheduler.schedule(this)
-        settingsFeedback.text = "Saved. Update check time: $value UTC." + if (tokenEntered) " Update token saved." else ""
+        title.text = display.title
+        instruction.text = display.instruction
+        instruction.visibility = if (display.instruction.isEmpty()) View.GONE else View.VISIBLE
+        actionButton.text = display.button.orEmpty()
+        actionButton.setOnClickListener { display.action() }
+        val osStep = step.takeIf {
+            it == SetupGuidanceStep.OPEN_UNKNOWN_SOURCES_SETTINGS ||
+                it == SetupGuidanceStep.OPEN_ACCESSIBILITY_SETTINGS ||
+                it == SetupGuidanceStep.OPEN_APP_INFO_RESTRICTED_SETTINGS ||
+                it == SetupGuidanceStep.OPEN_APP_INFO_PERMISSIONS
+        }
+        content.findViewWithTag<View>("osTarget")?.let(content::removeView)
+        if (osStep != null) content.addView(OsTargetView(this, osStep).build(), content.indexOfChild(instruction))
+        val isSpeechTest = step == SetupGuidanceStep.SPEECH_TEST
+        val showSpeechTestInput = isSpeechTest || (step == SetupGuidanceStep.SPEECH_TEST_DONE && speechTestInput.text.isNotBlank())
+        if (showSpeechTestInput && speechTestInput.parent == null) {
+            content.addView(speechTestInput, content.indexOfChild(actionButton))
+        } else if (!showSpeechTestInput && speechTestInput.parent != null) {
+            speechTestInput.visibility = View.GONE
+            content.removeView(speechTestInput)
+        }
+        if (showSpeechTestInput) speechTestInput.visibility = View.VISIBLE
+        actionButton.visibility = if (display.button == null) View.GONE else View.VISIBLE
+        if (isSpeechTest) speechTestInput.requestFocus()
+        result.text = if (step == SetupGuidanceStep.SPEECH_TEST) result.text else ""
+        settingsLink.visibility = if (step == SetupGuidanceStep.SPEECH_TEST_DONE) View.VISIBLE else View.GONE
     }
 
-    private fun isServiceEnabled(): Boolean {
-        val serviceComponent = ComponentName(this, "${packageName}.adapter.accessibility.DictationAccessibilityService").flattenToString()
-        return Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
-            ?.split(":")
-            ?.any { it == serviceComponent } == true
+    private fun installPendingUpdate(fileName: String?) {
+        if (fileName == null) return
+        val file = filesDir.resolve("updates").resolve(fileName)
+        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+        startActivity(UpdateInstallIntents.installActivity(this, uri))
     }
 
-    companion object {
-        private const val ACCESSIBILITY_STEPS = "The accessibility service is off. Turn it on:\n" +
-            "1. Tap Open accessibility settings and tap Meeting Voice Input under Downloaded apps. If App was denied access appears, tap Close. If it does not appear, turn on Use Meeting Voice Input, tap Allow, and you are done.\n" +
-            "2. Tap Open app info, tap the menu at the top right, choose Allow restricted settings, and confirm with your fingerprint or PIN.\n" +
-            "3. Tap Open accessibility settings, tap Meeting Voice Input, turn on Use Meeting Voice Input, and tap Allow."
+    private fun accessibilitySettingsIntent(): Intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+        val service = ComponentName(packageName, "$packageName.adapter.accessibility.DictationAccessibilityService").flattenToString()
+        putExtra(":settings:fragment_args_key", service)
+        putExtra(":settings:show_fragment_args", Bundle().apply { putString(":settings:fragment_args_key", service) })
     }
+
+    private fun watchUnknownSourcesPermission() {
+        stopUnknownSourcesWatcher()
+        val operation = AppOpsManager.permissionToOp(Manifest.permission.REQUEST_INSTALL_PACKAGES) ?: return
+        val appOps = getSystemService(AppOpsManager::class.java)
+        val watcher = AppOpsManager.OnOpChangedListener { changedOperation, changedPackage ->
+            if (changedOperation != operation || changedPackage != packageName) return@OnOpChangedListener
+            if (!packageManager.canRequestPackageInstalls()) return@OnOpChangedListener
+            stopUnknownSourcesWatcher()
+            if (preferences.speechTestPassed) return@OnOpChangedListener
+            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        }
+        unknownSourcesWatcher = watcher
+        appOps.startWatchingMode(operation, packageName, watcher)
+    }
+
+    private fun stopUnknownSourcesWatcher() {
+        unknownSourcesWatcher?.let { watcher ->
+            getSystemService(AppOpsManager::class.java).stopWatchingMode(watcher)
+            unknownSourcesWatcher = null
+        }
+    }
+
+    private data class Display(val title: String, val instruction: String, val button: String?, val action: () -> Unit)
+
 }

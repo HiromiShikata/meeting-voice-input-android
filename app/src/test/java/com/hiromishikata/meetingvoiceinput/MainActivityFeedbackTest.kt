@@ -3,6 +3,7 @@ package com.hiromishikata.meetingvoiceinput
 import android.Manifest
 import android.app.Application
 import android.content.Context
+import android.provider.Settings
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
@@ -16,47 +17,51 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 
 @RunWith(RobolectricTestRunner::class)
+@Config(shadows = [SpeechRecognizerStatusShadow::class])
 class MainActivityFeedbackTest {
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+
     @Before
     fun initializeWorkManager() {
-        WorkManagerTestInitHelper.initializeTestWorkManager(ApplicationProvider.getApplicationContext<Context>())
+        WorkManagerTestInitHelper.initializeTestWorkManager(context)
+        SpeechRecognizerStatusShadow.recognitionAvailable = true
+        shadowOf(context.applicationContext as Application).grantPermissions(
+            Manifest.permission.RECORD_AUDIO,
+            Manifest.permission.POST_NOTIFICATIONS,
+        )
+        shadowOf(context.packageManager).setCanRequestPackageInstalls(true)
+        Settings.Secure.putString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, "")
     }
 
     @Test
-    fun showsAccessibilityGuidanceWhileTheServiceIsDisabled() {
+    fun showsTheNextAccessibilityStepWhileTheServiceIsDisabled() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
-                val guidance = findTextView(activity.window.decorView, "The accessibility service is off.")
-                assertEquals(View.VISIBLE, (guidance.parent as View).visibility)
-                assertTrue(findButton(activity.window.decorView, "Open app info") != null)
-                assertTrue(findButton(activity.window.decorView, "Open accessibility settings") != null)
+                assertEquals("On the next screen, tap", findVisibleTextView(activity.window.decorView, "On the next screen, tap").text.toString())
+                assertEquals("Meeting Voice Input", findVisibleTextView(activity.window.decorView, "Meeting Voice Input").text.toString())
+                assertEquals("Open accessibility settings", findButton(activity.window.decorView, "Open accessibility settings").text.toString())
             }
         }
     }
 
     @Test
-    fun permissionButtonSaysWhichPermissionsAreAlreadyAllowed() {
-        val application = ApplicationProvider.getApplicationContext<Application>()
-        shadowOf(application).grantPermissions(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
-        shadowOf(application.packageManager).setCanRequestPackageInstalls(true)
+    fun microphonePermissionHasItsOwnNextAction() {
+        shadowOf(context.applicationContext as Application).denyPermissions(Manifest.permission.RECORD_AUDIO)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
-                findButton(activity.window.decorView, "Allow microphone, notifications and unknown app installs").performClick()
-                assertEquals(
-                    "Already allowed: microphone, notifications, unknown app installs.",
-                    findTextView(activity.window.decorView, "Already allowed").text.toString(),
-                )
+                assertEquals("Allow microphone", findButton(activity.window.decorView, "Allow microphone").text.toString())
             }
         }
     }
 
     @Test
-    fun saveSettingsReportsARejectedTimeAndAConfirmedSave() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+    fun settingsScreenReportsARejectedTimeAndAConfirmedSave() {
+        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val time = findEditText(activity.window.decorView, "Update check time UTC (HH:MM)")
                 time.setText("25:00")
@@ -74,8 +79,8 @@ class MainActivityFeedbackTest {
     }
 
     @Test
-    fun checkForUpdatesNowReportsThatTheCheckStarted() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+    fun settingsScreenReportsThatTheCheckStarted() {
+        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 findButton(activity.window.decorView, "Check for updates now").performClick()
                 assertEquals(
@@ -87,13 +92,13 @@ class MainActivityFeedbackTest {
     }
 
     @Test
-    fun showsTheInstalledVersionAndTheResultOfTheLastUpdateCheck() {
+    fun settingsScreenShowsTheInstalledVersionAndTheResultOfTheLastUpdateCheck() {
         val application = ApplicationProvider.getApplicationContext<Application>()
         UpdatePreferences(application).apply {
             lastUpdateCheckMillis = 1767225600000L
             lastUpdateCheckResult = "Up to date. Latest release: v21."
         }
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val decor = activity.window.decorView
                 assertTrue(findTextView(decor, "Installed version:").text.toString().contains("versionCode"))
@@ -109,6 +114,9 @@ class MainActivityFeedbackTest {
         val found = findViews(view).filterIsInstance<TextView>().firstOrNull { it.text.startsWith(prefix) }
         return requireNotNull(found) { "no text starting with $prefix" }
     }
+
+    private fun findVisibleTextView(view: View, text: String): TextView =
+        findViews(view).filterIsInstance<TextView>().first { it.visibility == View.VISIBLE && it.text.toString() == text }
 
     private fun findButton(view: View, label: String): Button {
         val found = findViews(view).filterIsInstance<Button>().firstOrNull { it.text.toString() == label }

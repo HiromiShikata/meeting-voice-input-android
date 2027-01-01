@@ -24,6 +24,7 @@ import com.hiromishikata.meetingvoiceinput.domain.UpdateCheckAction
 import com.hiromishikata.meetingvoiceinput.domain.UpdateCheckPlanner
 import com.hiromishikata.meetingvoiceinput.domain.ImmediateUpdateRetry
 import com.hiromishikata.meetingvoiceinput.domain.ImmediateUpdateRetryPlanner
+import com.hiromishikata.meetingvoiceinput.SettingsActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -75,6 +76,9 @@ class UpdateCheckWorker(context: Context, parameters: WorkerParameters) : Corout
             val releases = ReleaseJsonParser.parse(body).map { it.release.copy(assetUrl = it.apkDownloadUrl) }
             val installed = applicationContext.packageManager
                 .getPackageInfo(applicationContext.packageName, 0).longVersionCode.toInt()
+            UpdateApkFile.deleteStaleDownloads(File(applicationContext.filesDir, "updates"), installed).forEach { fileName ->
+                Log.w("UpdateCheckWorker", "Could not delete stale update download $fileName")
+            }
             val newer = ReleaseNotes.newerThan(installed, releases).map { release -> ReleaseWithAsset(release, release.assetUrl) }
             when (UpdateCheckPlanner.plan(newer, NotificationManagerCompat.from(applicationContext).areNotificationsEnabled())) {
                 UpdateCheckAction.NONE -> {
@@ -143,7 +147,7 @@ class UpdateCheckWorker(context: Context, parameters: WorkerParameters) : Corout
             .build()
         OkHttpClient.Builder().followRedirects(true).build().newCall(request).execute().use { response ->
             if (!response.isSuccessful) error("APK download failed: ${response.code}")
-            response.body?.byteStream()?.use { input -> destination.outputStream().use { output -> input.copyTo(output) } }
+            response.body?.byteStream()?.use { input -> UpdateApkFile.writeCompleted(destination, input) }
                 ?: error("APK download returned an empty body")
         }
         return destination
@@ -172,11 +176,19 @@ class UpdateCheckWorker(context: Context, parameters: WorkerParameters) : Corout
     private fun notifyTokenProblem(notice: UpdateTokenNotice) {
         if (android.os.Build.VERSION.SDK_INT >= 33 && applicationContext.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         val manager = applicationContext.getSystemService(NotificationManager::class.java)
+        val settingsIntent = android.content.Intent(applicationContext, SettingsActivity::class.java)
+        val pendingIntent = PendingIntent.getActivity(
+            applicationContext,
+            2,
+            settingsIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         manager.createNotificationChannel(NotificationChannel("updates", "Updates", NotificationManager.IMPORTANCE_DEFAULT))
         manager.notify(2, NotificationCompat.Builder(applicationContext, "updates")
             .setSmallIcon(android.R.drawable.stat_notify_error)
             .setContentTitle("Could not check for updates")
             .setContentText(UpdateTokenNotices.textFor(notice))
+            .setContentIntent(pendingIntent)
             .setAutoCancel(true).build())
     }
 }
