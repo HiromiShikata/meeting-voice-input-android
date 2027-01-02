@@ -27,7 +27,9 @@ jobs:
         with: { distribution: temurin, java-version: '27' }
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
       - name: Decode keystore
-        run: printf '%s' '${{ secrets.RELEASE_KEYSTORE_BASE64 }}' | base64 --decode > "$RUNNER_TEMP/release.jks"
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
       - name: Set version code
         run: echo "VERSION_CODE=$((GITHUB_RUN_NUMBER + 13))" >> "$GITHUB_ENV"
       - name: Build release
